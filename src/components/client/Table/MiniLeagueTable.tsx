@@ -18,6 +18,7 @@ import {
   windowAround,
   type LiveStandingRow,
   type LiveTable,
+  type UncountedResults,
 } from "@/lib/league/liveTable";
 import type { LeagueStandings } from "@/lib/league/standings";
 import { withSeasonParam } from "@/lib/config/season";
@@ -29,6 +30,8 @@ interface MiniLeagueTableProps {
   season: string;
   clubId: string;
   clubSlug: string;
+  /** Finished results the official table has not absorbed. */
+  uncounted: UncountedResults;
 }
 
 /**
@@ -47,9 +50,16 @@ export default function MiniLeagueTable({
   season,
   clubId,
   clubSlug,
+  uncounted,
 }: MiniLeagueTableProps) {
   const theme = useTheme() as any;
-  const live = useLiveLeagueTable(standings, initialLive, leagueId, season);
+  const live = useLiveLeagueTable(
+    standings,
+    initialLive,
+    leagueId,
+    season,
+    uncounted,
+  );
   const table = live ?? initialLive;
 
   // A club is in exactly one group, so the group holding it is the one worth

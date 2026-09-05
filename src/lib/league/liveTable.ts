@@ -197,47 +197,135 @@ const addResult = (split: StandingSplit, scored: number, conceded: number) => {
 const pointsFor = (scored: number, conceded: number) =>
   scored > conceded ? 3 : scored === conceded ? 1 : 0;
 
+export interface UncountedResults {
+  /** Ids of finished fixtures the official table has not absorbed yet. */
+  fixtureIds: string[];
+  /**
+   * "clean"   — every finished fixture was unambiguous.
+   * "partial" — one looked counted for one club and not the other, so it was
+   *             left out rather than half-applied.
+   */
+  reconciliation: "clean" | "partial";
+}
+
 /**
- * Which of a club's finished fixtures the official table has not counted yet.
+ * Which finished results the official table has not absorbed yet.
  *
  * Keyed off the provider's own `played` count rather than a timestamp. A
  * timestamp rule is wrong in both directions: the API's lag is unbounded, so a
  * 15:00 result can still be missing from a table fetched at 15:30, and clock
  * skew the other way double-counts.
  *
- * Clamped at zero, which is what makes every failure mode degrade to "render
- * the official table" rather than to a wrong one — if our own fixture ingest
- * is behind the API, this goes negative and we apply nothing.
+ * MUST be given the season's fixtures, not a recent window. `row.all.played`
+ * counts a club's whole season, so comparing it against a slice produces a
+ * large negative number, the clamp turns that into zero, and no finished
+ * result is ever applied — which looks exactly like the table being stuck on
+ * old data the moment a match ends. Windowing this is the bug it was written
+ * to avoid, so the caller passes fixtures and this decides what is uncounted;
+ * buildLiveTable then only applies what it is told.
+ *
+ * @param standings The official table.
+ * @param seasonFixtures Every fixture this competition has this season.
  */
-const pendingByTeam = (
-  rows: StandingRow[],
-  decidedByTeam: Map<string, TableFixture[]>,
-): Map<string, number> => {
-  const pending = new Map<string, number>();
-
-  for (const row of rows) {
-    const observed = decidedByTeam.get(row.teamId)?.length ?? 0;
-    const counted = row.all.played;
-    pending.set(row.teamId, Math.max(0, Math.min(observed - counted, observed)));
+export const uncountedResults = (
+  standings: LeagueStandings,
+  seasonFixtures: TableFixture[],
+): UncountedResults => {
+  const inTable = new Set<string>();
+  const playedByTeam = new Map<string, number>();
+  for (const group of standings.groups) {
+    for (const row of group.rows) {
+      inTable.add(row.teamId);
+      playedByTeam.set(row.teamId, row.all.played);
+    }
   }
 
-  return pending;
+  // Newest first, so "the ones the provider has not reached" is a prefix.
+  const decidedByTeam = new Map<string, TableFixture[]>();
+  for (const fixture of seasonFixtures) {
+    if (!DECIDED_STATUSES.includes(fixture.status)) continue;
+    if (!inTable.has(fixture.homeTeamId) || !inTable.has(fixture.awayTeamId)) {
+      continue;
+    }
+    for (const teamId of [fixture.homeTeamId, fixture.awayTeamId]) {
+      const list = decidedByTeam.get(teamId) ?? [];
+      list.push(fixture);
+      decidedByTeam.set(teamId, list);
+    }
+  }
+  for (const list of decidedByTeam.values()) {
+    list.sort((a, b) => b.timestamp - a.timestamp);
+  }
+
+  // Clamped at zero, so every failure mode degrades to "render the official
+  // table" rather than to a wrong one: if our own ingest is behind the
+  // provider this goes negative and nothing is applied.
+  const pending = new Map<string, number>();
+  for (const [teamId, played] of playedByTeam) {
+    const observed = decidedByTeam.get(teamId)?.length ?? 0;
+    pending.set(teamId, Math.max(0, Math.min(observed - played, observed)));
+  }
+
+  const fixtureIds: string[] = [];
+  let reconciliation: "clean" | "partial" = "clean";
+
+  const seen = new Set<string>();
+  for (const list of decidedByTeam.values()) {
+    for (const fixture of list) {
+      if (seen.has(fixture.fixtureId)) continue;
+      seen.add(fixture.fixtureId);
+
+      const rankFor = (teamId: string) =>
+        decidedByTeam
+          .get(teamId)!
+          .findIndex((candidate) => candidate.fixtureId === fixture.fixtureId);
+
+      const homeUncounted =
+        rankFor(fixture.homeTeamId) < (pending.get(fixture.homeTeamId) ?? 0);
+      const awayUncounted =
+        rankFor(fixture.awayTeamId) < (pending.get(fixture.awayTeamId) ?? 0);
+
+      if (homeUncounted && awayUncounted) {
+        fixtureIds.push(fixture.fixtureId);
+      } else if (homeUncounted !== awayUncounted) {
+        // Counted for one club but not the other. Applying it would break the
+        // side that already has it, so it is left out and the table says so.
+        reconciliation = "partial";
+      }
+    }
+  }
+
+  return { fixtureIds, reconciliation };
 };
 
 /**
  * Applies the matches we can see over an official table.
  *
+ * Takes the set of uncounted finished results rather than working it out, so
+ * that decision can be made against the season — where `row.all.played` is
+ * comparable — while this only ever needs the handful of fixtures that could
+ * be moving right now. In-play matches need no such permission: no provider
+ * puts an unfinished match in a table, so one is by definition absent from
+ * the base.
+ *
  * @param standings The official table, as stored.
- * @param fixtures This competition's fixtures from our own collection.
+ * @param fixtures The fixtures that could be moving — a recent window is fine.
+ * @param uncounted What uncountedResults decided, against the season.
  * @returns The provisional table, with every row marked for what moved.
  */
 export const buildLiveTable = (
   standings: LeagueStandings,
   fixtures: TableFixture[],
+  uncounted: {
+    fixtureIds: Iterable<string>;
+    reconciliation?: "clean" | "partial";
+  } = { fixtureIds: [] },
 ): LiveTable => {
+  const uncountedIds = new Set(uncounted.fixtureIds);
   const appliedFixtureIds: string[] = [];
   let inPlayCount = 0;
-  let reconciliation: "clean" | "partial" = "clean";
+  // Decided against the season, so it is carried through rather than redone.
+  const reconciliation = uncounted.reconciliation ?? "clean";
 
   const groups = standings.groups.map((group) => ({
     name: group.name,
@@ -270,23 +358,6 @@ export const buildLiveTable = (
       rowByTeam.has(fixture.homeTeamId) && rowByTeam.has(fixture.awayTeamId),
   );
 
-  // Newest first, so "the fixtures the provider hasn't got to yet" is a prefix.
-  const decidedByTeam = new Map<string, TableFixture[]>();
-  for (const fixture of relevant) {
-    if (!DECIDED_STATUSES.includes(fixture.status)) continue;
-    for (const teamId of [fixture.homeTeamId, fixture.awayTeamId]) {
-      const list = decidedByTeam.get(teamId) ?? [];
-      list.push(fixture);
-      decidedByTeam.set(teamId, list);
-    }
-  }
-  for (const list of decidedByTeam.values()) {
-    list.sort((a, b) => b.timestamp - a.timestamp);
-  }
-
-  const allRows = groups.flatMap((group) => group.rows);
-  const pending = pendingByTeam(allRows, decidedByTeam);
-
   for (const fixture of relevant) {
     const isInPlay = IN_PLAY_STATUSES.includes(fixture.status);
     const isDecided = DECIDED_STATUSES.includes(fixture.status);
@@ -294,24 +365,9 @@ export const buildLiveTable = (
     // Postponed, cancelled, abandoned, awarded, walkover: never applied.
     if (!isInPlay && !isDecided) continue;
 
-    if (isDecided) {
-      const rankFor = (teamId: string) =>
-        decidedByTeam.get(teamId)?.findIndex(
-          (candidate) => candidate.fixtureId === fixture.fixtureId,
-        ) ?? -1;
-
-      const homeUncounted = rankFor(fixture.homeTeamId) < (pending.get(fixture.homeTeamId) ?? 0);
-      const awayUncounted = rankFor(fixture.awayTeamId) < (pending.get(fixture.awayTeamId) ?? 0);
-
-      if (!homeUncounted && !awayUncounted) continue;
-
-      // Counted for one club but not the other. Applying it would break the
-      // side that already has it, so it is left out and the table says so.
-      if (homeUncounted !== awayUncounted) {
-        reconciliation = "partial";
-        continue;
-      }
-    }
+    // A finished result is applied only when it has been established, against
+    // the whole season, that the provider has not absorbed it.
+    if (isDecided && !uncountedIds.has(fixture.fixtureId)) continue;
 
     const home = rowByTeam.get(fixture.homeTeamId)!;
     const away = rowByTeam.get(fixture.awayTeamId)!;

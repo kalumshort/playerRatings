@@ -136,6 +136,7 @@ async function buildLeagueSummary(
         season={season}
         clubId={String(clubId)}
         clubSlug={clubSlug}
+        uncounted={table.uncounted}
       />
     );
   } catch (error) {

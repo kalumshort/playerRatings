@@ -22,7 +22,9 @@ import type { CupBracket } from "@/lib/league/bracket";
 import {
   buildLiveTable,
   toTableFixture,
+  uncountedResults,
   type LiveTable,
+  type UncountedResults,
   type TableFixture,
 } from "@/lib/league/liveTable";
 import { summariseSeason, type CompetitionRecord } from "@/lib/utils/football-logic";
@@ -539,23 +541,79 @@ async function getLeagueWindowFixtures(
 }
 
 /**
+ * Every fixture a competition has this season.
+ *
+ * Needed in full — not windowed — to work out which finished results the
+ * official table has not absorbed: `row.all.played` counts a club's whole
+ * season, so it is only comparable against the whole season.
+ *
+ * That is a read per fixture, so it is cached across requests rather than
+ * charged to every page view. Sixty seconds of staleness costs at most a
+ * short delay before a just-finished result appears, and the client's own
+ * listener covers the case that matters most — a match finishing while
+ * someone is watching the table.
+ */
+const loadSeasonFixtures = async (
+  leagueId: string | number,
+  season: string,
+): Promise<TableFixture[]> => {
+  try {
+    const snapshot = await adminDb
+      .collection("fixtures")
+      .doc(season)
+      .collection("fixtures")
+      .where("leagueId", "==", Number(leagueId))
+      .get();
+
+    return snapshot.docs
+      .map((doc) => toTableFixture(doc.data()))
+      .filter((fixture): fixture is TableFixture => fixture !== null);
+  } catch (error) {
+    console.error("❌ Season fixtures fetch failed:", error);
+    return [];
+  }
+};
+
+const getSeasonFixturesCached = (leagueId: string | number, season: string) =>
+  unstable_cache(
+    () => loadSeasonFixtures(leagueId, season),
+    ["league-season-fixtures", String(leagueId), season],
+    { revalidate: 60, tags: ["league-season-fixtures"] },
+  )();
+
+/**
  * The table as it stands right now, official base plus what we can see.
  *
- * The server does the hard half — reconciling finished matches the provider
- * has not absorbed — and hands the settled rows to the client, which only ever
- * has to fold in matches that are actually in play.
+ * Two reads with different shapes, for two different jobs: the season decides
+ * which finished results are still missing from the official table, and a
+ * recent window supplies the matches that could be moving. Handing the client
+ * the uncounted ids means it can keep the table current from the window alone,
+ * without streaming a season of fixtures to every browser.
  */
 export const getLeagueTableServer = cache(
   async (
     leagueId: string | number,
     season: string,
-  ): Promise<{ standings: LeagueStandings; live: LiveTable } | null> => {
+  ): Promise<{
+    standings: LeagueStandings;
+    live: LiveTable;
+    uncounted: UncountedResults;
+  } | null> => {
     const standings = await getLeagueStandingsServer(leagueId, season);
     if (!standings) return null;
 
-    const fixtures = await getLeagueWindowFixtures(leagueId, season);
+    const [seasonFixtures, windowFixtures] = await Promise.all([
+      getSeasonFixturesCached(leagueId, season),
+      getLeagueWindowFixtures(leagueId, season),
+    ]);
 
-    return { standings, live: buildLiveTable(standings, fixtures) };
+    const uncounted = uncountedResults(standings, seasonFixtures);
+
+    return {
+      standings,
+      live: buildLiveTable(standings, windowFixtures, uncounted),
+      uncounted,
+    };
   },
 );
 

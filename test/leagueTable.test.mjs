@@ -14,10 +14,22 @@
 import assert from "node:assert/strict";
 
 import {
-  buildLiveTable,
+  buildLiveTable as applyToTable,
   toTableFixture,
+  uncountedResults,
   windowAround,
 } from "../src/lib/league/liveTable.ts";
+
+/**
+ * The table as the app builds it: work out what is uncounted from the season,
+ * then apply it. Tests call this so they exercise the same two-step the pages
+ * do — passing a window straight to buildLiveTable is the bug this suite
+ * exists to catch, not a shortcut worth taking here.
+ */
+const buildLiveTable = (standings, fixtures, windowFixtures = null) => {
+  const uncounted = uncountedResults(standings, fixtures);
+  return applyToTable(standings, windowFixtures ?? fixtures, uncounted);
+};
 
 let passed = 0;
 let failed = 0;
@@ -273,6 +285,56 @@ await it("a result counted for one club but not the other is left out", async ()
 
   assert.equal(result.reconciliation, "partial");
   assert.equal(result.isLive, false);
+});
+
+console.log("\nJust-finished results");
+
+await it("a result that has just finished is applied", async () => {
+  // The bug this suite missed. The pages hand buildLiveTable a 36-hour
+  // window, but `row.all.played` counts a whole season — comparing the two
+  // made every pending count clamp to zero, so a match that had just ended
+  // was never added. The table sat on old data the moment the whistle went,
+  // while in-play matches kept working because they skip the check entirely.
+  const standings = table([
+    row({ rank: 1, id: 40, name: "Liverpool", points: 6, win: 2, draw: 0, lose: 0, gf: 6, ga: 1 }),
+    row({ rank: 2, id: 42, name: "Arsenal", points: 3, win: 1, draw: 0, lose: 1, gf: 3, ga: 3 }),
+    row({ rank: 3, id: 50, name: "Man City", points: 3, win: 1, draw: 0, lose: 1, gf: 2, ga: 4 }),
+  ]);
+
+  // The season: two counted matches each, plus a third in which City have
+  // just beaten Arsenal and which the provider has not absorbed.
+  const season = [
+    fx({ id: 1, home: 40, away: 42, hg: 3, ag: 0, status: "FT", ts: 100 }),
+    fx({ id: 2, home: 40, away: 50, hg: 3, ag: 1, status: "FT", ts: 200 }),
+    fx({ id: 3, home: 42, away: 50, hg: 3, ag: 1, status: "FT", ts: 300 }),
+    fx({ id: 4, home: 50, away: 42, hg: 2, ag: 0, status: "FT", ts: 400 }),
+  ];
+  // What a page actually queries: only the recent end of that season.
+  const recentWindow = [season[3]];
+
+  const result = buildLiveTable(standings, season, recentWindow);
+
+  assert.deepEqual(result.appliedFixtureIds, ["4"], "the new result applies");
+  assert.equal(find(result, 50).points, 6, "City take three points");
+  assert.equal(find(result, 50).all.played, 3);
+  assert.equal(find(result, 42).points, 3, "Arsenal gain nothing from a loss");
+  assert.equal(find(result, 42).all.played, 3);
+});
+
+await it("a window alone, with no uncounted list, applies nothing", async () => {
+  // The other direction: buildLiveTable must never decide for itself that a
+  // finished result is missing, because from a window it cannot know.
+  const standings = table([
+    row({ rank: 1, id: 40, name: "Liverpool", points: 6, win: 2, draw: 0, lose: 0, gf: 6, ga: 1 }),
+    row({ rank: 2, id: 42, name: "Arsenal", points: 3, win: 1, draw: 0, lose: 1, gf: 3, ga: 3 }),
+  ]);
+
+  const bare = applyToTable(standings, [
+    fx({ id: 9, home: 40, away: 42, hg: 2, ag: 0, status: "FT", ts: 900 }),
+  ]);
+
+  assert.equal(bare.isLive, false);
+  assert.equal(bare.groups[0].rows[0].points, 6);
 });
 
 console.log("\nQualification zones");

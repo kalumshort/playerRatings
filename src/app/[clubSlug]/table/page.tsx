@@ -142,6 +142,7 @@ export default async function TablePage({ params, searchParams }: PageProps) {
             leagueId={selected}
             season={season}
             clubId={String(clubId)}
+            uncounted={table.uncounted}
           />
         ) : (
           <Typography

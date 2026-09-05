@@ -3,7 +3,7 @@
 import React from "react";
 
 import useLiveLeagueTable from "@/Hooks/useLiveLeagueTable";
-import type { LiveTable } from "@/lib/league/liveTable";
+import type { LiveTable, UncountedResults } from "@/lib/league/liveTable";
 import type { LeagueStandings } from "@/lib/league/standings";
 
 import LeagueTable from "./LeagueTable";
@@ -16,6 +16,8 @@ interface LiveTableClientProps {
   leagueId: number;
   season: string;
   clubId?: string;
+  /** Finished results the official table has not absorbed. */
+  uncounted: UncountedResults;
 }
 
 /**
@@ -30,8 +32,15 @@ export default function LiveTableClient({
   leagueId,
   season,
   clubId,
+  uncounted,
 }: LiveTableClientProps) {
-  const live = useLiveLeagueTable(standings, initialLive, leagueId, season);
+  const live = useLiveLeagueTable(
+    standings,
+    initialLive,
+    leagueId,
+    season,
+    uncounted,
+  );
 
   return (
     <>

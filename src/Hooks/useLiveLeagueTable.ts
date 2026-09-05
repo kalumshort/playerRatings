@@ -5,10 +5,12 @@ import { collection, onSnapshot, query, where } from "firebase/firestore";
 
 import { clientDB } from "@/lib/firebase/client";
 import {
+  IN_PLAY_STATUSES,
   buildLiveTable,
   toTableFixture,
   type LiveTable,
   type TableFixture,
+  type UncountedResults,
 } from "@/lib/league/liveTable";
 import type { LeagueStandings } from "@/lib/league/standings";
 
@@ -33,14 +35,29 @@ const LOOKAHEAD_SECONDS = 60 * 60;
  *   snapshot lands so the first paint is never blank or stale.
  * @param leagueId The competition to watch.
  * @param season The season to watch.
+ * @param uncounted Finished results the official table has not absorbed,
+ *   decided by the server against the whole season. Working this out here is
+ *   not possible: it needs `row.all.played` compared against a season's
+ *   fixtures, and this only ever holds a recent window.
  */
 export default function useLiveLeagueTable(
   standings: LeagueStandings | null,
   initialLive: LiveTable | null,
   leagueId: number | null,
   season: string,
+  uncounted: UncountedResults = { fixtureIds: [], reconciliation: "clean" },
 ): LiveTable | null {
   const [fixtures, setFixtures] = useState<TableFixture[] | null>(null);
+
+  // Fixtures this page has watched being played.
+  //
+  // When one of them finishes, it has to keep counting. The server worked out
+  // what was uncounted when the page was built, and a match that has ended
+  // since is not in that list — but it was being applied a moment ago as a
+  // live match, and the official table it is applied over has not changed, so
+  // dropping it now would make the result vanish at the final whistle and
+  // reappear when the provider catches up.
+  const watchedRef = useRef<Set<string>>(new Set());
 
   // A fingerprint of only the fields the table reads, so a snapshot that moved
   // nothing but the clock does not re-render it.
@@ -50,8 +67,10 @@ export default function useLiveLeagueTable(
     if (!leagueId || !season) return;
 
     // A new competition or season is a different subscription; forget what the
-    // last one had seen or its fingerprint would suppress the first snapshot.
+    // last one had seen or its fingerprint would suppress the first snapshot,
+    // and its watched fixtures would leak into another competition's table.
     lastJsonRef.current = "";
+    watchedRef.current = new Set();
     setFixtures(null);
 
     const now = Math.floor(Date.now() / 1000);
@@ -79,6 +98,12 @@ export default function useLiveLeagueTable(
           .map((doc) => toTableFixture(doc.data()))
           .filter((fixture): fixture is TableFixture => fixture !== null);
 
+        for (const fixture of next) {
+          if (IN_PLAY_STATUSES.includes(fixture.status)) {
+            watchedRef.current.add(fixture.fixtureId);
+          }
+        }
+
         const json = JSON.stringify(
           next.map((f) => [f.fixtureId, f.status, f.goals.home, f.goals.away, f.elapsed]),
         );
@@ -99,9 +124,17 @@ export default function useLiveLeagueTable(
 
   return useMemo(() => {
     if (!standings) return null;
+    if (fixtures === null) return initialLive;
+
     // Always recomputed from the official base, never from the previous
     // result: the overlay is only correct applied once to a clean table, and
     // re-applying to its own output would double-count.
-    return fixtures === null ? initialLive : buildLiveTable(standings, fixtures);
-  }, [fixtures, initialLive, standings]);
+    return buildLiveTable(standings, fixtures, {
+      fixtureIds: [...uncounted.fixtureIds, ...watchedRef.current],
+      reconciliation: uncounted.reconciliation,
+    });
+    // watchedRef is a ref rather than state on purpose — it only ever grows
+    // alongside a snapshot, and every snapshot already replaces `fixtures`,
+    // so this recomputes whenever it could possibly matter.
+  }, [fixtures, initialLive, standings, uncounted]);
 }
