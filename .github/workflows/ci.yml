@@ -61,6 +61,9 @@ jobs:
       - name: Prediction points
         run: node functions/test/predictionPoints.test.js
 
+      - name: Daily metrics
+        run: node functions/test/metrics.test.js
+
       # Functions lint is deliberately not here: it needs functions/ installed
       # for eslint-config-google, and `firebase deploy` already blocks on it
       # via the predeploy hook. A step that cannot fail the build is noise.

@@ -158,7 +158,7 @@ export default function PlayerRatings({
     return (
       <Box sx={{ p: 6, textAlign: "center", opacity: 0.5 }}>
         <Typography variant="body2" fontWeight={800}>
-          RATINGS OPEN AT 80'
+          Ratings open at 80'
         </Typography>
       </Box>
     );
@@ -216,7 +216,7 @@ export default function PlayerRatings({
           }
           sx={{ borderRadius: "12px", px: 6, fontWeight: 900 }}
         >
-          SUBMIT ALL RATINGS
+          Submit all ratings
         </AsyncButton>
 
         <Stack spacing={1} sx={{ mt: 2 }}>

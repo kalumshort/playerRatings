@@ -10,7 +10,6 @@ import {
 } from "@/lib/redux/selectors/fixturesSelectors";
 
 import PageSkeleton from "@/components/ui/PageSkeleton";
-import useGroupData from "@/Hooks/useGroupData";
 import LatestFixtureItem from "./Fixture/FixtureHeader/LatestFixtureItem";
 import UpcomingFixturesCard from "./Schedule/UpcomingFixturesCard";
 import LatestTeamSeasonRating from "./PlayerRatings/LatestTeamSeasonRating";
@@ -34,8 +33,6 @@ export default function GroupHomeClient({
   // flag stays true from the previous season across a switch, so the old
   // `notStarted` heuristic fell through and rendered empty content.
   const activeSeasonLoaded = useSelector(selectActiveClubFixturesLoaded);
-
-  const { userHomeGroup } = useGroupData();
 
   // An in-place skeleton, not <Spinner />: that one is position:fixed / 100vh /
   // z-9999, so switching season blanked the entire app including the header.
@@ -106,8 +103,6 @@ export default function GroupHomeClient({
           </Box>
         </Grid>
       </Grid>
-
-      {userHomeGroup?.groupId === "002" && <div>Legacy Modal Placeholder</div>}
     </Box>
   );
 }

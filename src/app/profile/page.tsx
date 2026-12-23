@@ -41,7 +41,7 @@ export default function ProfileSettingsPage() {
       >
         <User size={48} strokeWidth={1.5} />
         <Typography variant="h5" fontWeight={900}>
-          SIGN IN TO VIEW YOUR PROFILE
+          Sign in to see your profile
         </Typography>
         <Typography color="text.secondary" sx={{ maxWidth: 420 }}>
           Your account settings, groups and voting history live here. Sign in to

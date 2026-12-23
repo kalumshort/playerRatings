@@ -754,19 +754,29 @@ export async function getFixtureByIdServer(
   }
 }
 /**
- * Checks if a user is a member of a group by looking for their
- * document in the groupusers/{groupId}/members/{userId} sub-collection.
+ * Whether a user holds any role in a group: member, admin or owner.
+ *
+ * Mirrors `hasGroupRole` in firestore.rules, which checks the same three
+ * groupUsers/{groupId}/{role}s/{uid} docs. This used to read `members` only,
+ * so the owner and admins of a private club — stored under `owners/` and
+ * `admins/` — were shown the private placeholder on their own club's pages.
+ *
+ * Deliberately NOT users/{uid}/joinedGroups: users/** is self-writable, so a
+ * gate built on it would let anyone grant themselves access to a private club.
+ * groupUsers is written only by Cloud Functions.
  */
 export async function isGroupMemberServer(groupId: string, userId: string) {
-  try {
-    const memberDoc = await adminDb
-      .collection("groupUsers")
-      .doc(groupId)
-      .collection("members")
-      .doc(userId)
-      .get();
+  if (!groupId || !userId) return false;
 
-    return memberDoc.exists;
+  try {
+    const groupUsers = adminDb.collection("groupUsers").doc(String(groupId));
+    const docs = await adminDb.getAll(
+      groupUsers.collection("members").doc(userId),
+      groupUsers.collection("admins").doc(userId),
+      groupUsers.collection("owners").doc(userId),
+    );
+
+    return docs.some((doc) => doc.exists);
   } catch (error) {
     console.error("❌ [Admin] Error checking membership:", error);
     return false;
