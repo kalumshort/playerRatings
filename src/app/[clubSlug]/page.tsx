@@ -39,13 +39,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   return {
     title: `${groupName} Player Ratings & Fan Hub`,
-    description: `The ultimate ${groupName} fan community. Rate players after every match, track season stats, and see the real-time fan consensus.`,
+    description: `How ${groupName} fans rate every player after every match, plus the fans' predicted XI, the Fan Man of the Match vote and the live table.`,
     alternates: {
       canonical: `https://11votes.com/${clubSlug}`,
     },
     openGraph: {
       title: `${groupName} Player Ratings`,
-      description: `The ultimate ${groupName} fan community.`,
+      description: `${groupName} fans predict the result, pick the XI and rate every player after every match.`,
       url: `https://11votes.com/${clubSlug}`,
       type: "website",
       images: group.logoUrl ? [{ url: group.logoUrl }] : [],

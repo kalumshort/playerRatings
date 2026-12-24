@@ -6,6 +6,7 @@ import ScheduleView from "@/components/client/Schedule/ScheduleView";
 import {
   getFixturesByClubServer,
   getGroupBySlugServer,
+  isGroupMemberServer,
 } from "@/lib/firebase/firebase-admin-queries";
 import { getPlayed, summariseSeason } from "@/lib/utils/football-logic";
 import PrivateGroupPlaceholder from "@/components/ui/PrivateGroupPlaceholder";
@@ -65,11 +66,14 @@ export default async function SchedulePage({
   if (!group) notFound();
 
   // 3. CHECK VISIBILITY (Server-Side Gatekeeping)
-  const isPublic = group.isPublic === true;
-
-  if (group.isPublic === false) {
+  // `!== true`, matching the club home: a group doc without the field is
+  // private, not open. The old check read `group.members`, a field no group
+  // doc has, so every member of a private club was shown the placeholder.
+  if (group.isPublic !== true) {
     const userId = await getUserIdFromSession(); // Rely on cookies, not useAuth
-    const isMember = group.members?.includes(userId);
+    const isMember = userId
+      ? await isGroupMemberServer(group.id, userId)
+      : false;
 
     if (!isMember) {
       return <PrivateGroupPlaceholder name={group.name} />;

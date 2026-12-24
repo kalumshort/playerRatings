@@ -87,8 +87,6 @@ export default async function FixturePage({
 }: PageProps) {
   const { clubSlug, matchId } = await params;
 
-  console.log(`--- [DEBUG] Starting Page Load for ${clubSlug}/${matchId} ---`);
-
   // 1. Resolve Group & User Identity
   const [group, userId] = await Promise.all([
     getGroupBySlugServer(clubSlug),
@@ -107,10 +105,6 @@ export default async function FixturePage({
     archivedClubSeason(group),
   );
 
-  console.log(
-    `[DEBUG]: Group found (${group.id}), User ID: ${userId ?? "Guest"}`,
-  );
-
   // 2. Security Check
   const isPublic = group.isPublic === true;
   const isAuthorized =
@@ -124,10 +118,6 @@ export default async function FixturePage({
   }
 
   // 3. Parallel Data Fetching
-  console.log(
-    `[DEBUG]: Fetching fixture/ratings for matchId: ${matchId}, year: ${season}`,
-  );
-
   const [fixture, predictions, ratingsData] = await Promise.all([
     getFixtureByIdServer(matchId, season),
     getMatchPredictionsServer(group.id, matchId, season),
@@ -140,10 +130,6 @@ export default async function FixturePage({
     );
     notFound();
   }
-
-  console.log(
-    `[SUCCESS]: Data loaded for ${fixture.teams.home.name} vs ${fixture.teams.away.name}`,
-  );
 
   return (
     <>

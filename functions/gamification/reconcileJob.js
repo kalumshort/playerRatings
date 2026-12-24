@@ -1,8 +1,9 @@
-const { FieldValue } = require("firebase-admin/firestore");
+const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 
 const { computeMatchXp } = require("./computeMatchXp");
 const { computePredictionPoints } = require("./predictionPoints");
 const { publishableName, writeSeasonRow } = require("./progressStore");
+const { createMetricsAccumulator, metricsDateKey } = require("./metrics");
 
 /** API-Football short codes that mean the result is final. */
 const FINISHED_STATUSES = ["FT", "AET", "PEN"];
@@ -109,6 +110,8 @@ async function loadFinishedFixtures(db, season) {
  * @param {string|number} args.season - Season key to rebuild.
  * @param {object} [args.logger] - console-compatible logger.
  * @param {boolean} [args.dryRun] - Compute and report without writing.
+ * @param {Date} [args.now] - Run time; injectable so tests can pin the
+ *   trailing-week window the metrics count over.
  * @return {Promise<{users: number, rows: number, groups: number}>} Summary.
  */
 async function runGamificationReconcile({
@@ -116,6 +119,7 @@ async function runGamificationReconcile({
   season,
   logger = console,
   dryRun = false,
+  now = new Date(),
 }) {
   const seasonKey = String(season);
 
@@ -135,6 +139,12 @@ async function runGamificationReconcile({
 
   const fixtures = await loadFinishedFixtures(db, seasonKey);
   summary.fixturesScored = fixtures.size;
+
+  // Counted on the same pass as XP, so the core numbers cost no extra reads.
+  const metrics = createMetricsAccumulator({
+    nowSeconds: Math.floor(now.getTime() / 1000),
+    fixtures,
+  });
 
   // Every uid touched this run, so the all-time totals pass below knows who to
   // rebuild without rescanning `users`.
@@ -189,6 +199,8 @@ async function runGamificationReconcile({
     summary.groups++;
 
     for (const uid of uids) {
+      metrics.recordMember(groupId, uid);
+
       const matchesSnap = await db
         .collection("users")
         .doc(uid)
@@ -217,6 +229,7 @@ async function runGamificationReconcile({
           xp += matchXp;
           matchesParticipated++;
           participatedIds.add(matchDoc.id);
+          metrics.recordParticipation(groupId, uid, matchDoc.id);
         }
 
         // The second, separate ladder.
@@ -313,12 +326,71 @@ async function runGamificationReconcile({
 
   await totalsWriter.close();
 
+  // --- Daily metrics ------------------------------------------------------
+  summary.metrics = {
+    ...metrics.summarise(),
+    ...(await countSignups(db, now, logger)),
+  };
+
+  if (!dryRun) {
+    // metricsDaily/{YYYY-MM-DD}. Admin-only: the rules' catch-all denies every
+    // client, which is right for business numbers. Overwritten on a re-run of
+    // the same day, so a manual retry never double-counts.
+    await db
+      .collection("metricsDaily")
+      .doc(metricsDateKey(now))
+      .set({
+        ...summary.metrics,
+        season: seasonKey,
+        generatedAt: FieldValue.serverTimestamp(),
+      })
+      .catch((error) =>
+        logger.error?.("[metrics] daily write failed", error.message),
+      );
+  }
+
   logger.info?.(
     `[gamification] reconcile ${dryRun ? "(dry run) " : ""}season ${seasonKey}: ` +
       `${summary.rows} rows across ${summary.groups} groups`,
   );
 
   return summary;
+}
+
+/**
+ * Account totals, from count() aggregations rather than a scan of `users`.
+ *
+ * Covers fans the group walk above never sees: someone who signed up but never
+ * picked a club is exactly the drop-off the activation work targets.
+ *
+ * @param {FirebaseFirestore.Firestore} db - Admin Firestore.
+ * @param {Date} now - Run time.
+ * @param {object} logger - console-compatible logger.
+ * @return {Promise<object>} `{ registeredUsers, signupsLast24h, signupsLast7d }`,
+ *   each null if its count failed.
+ */
+async function countSignups(db, now, logger) {
+  const users = db.collection("users");
+  const since = (hours) =>
+    Timestamp.fromMillis(now.getTime() - hours * 60 * 60 * 1000);
+
+  const count = async (query) => {
+    try {
+      const snap = await query.count().get();
+      return snap.data().count;
+    } catch (error) {
+      logger.warn?.("[metrics] count failed", error.message);
+      return null;
+    }
+  };
+
+  const [registeredUsers, signupsLast24h, signupsLast7d] = await Promise.all([
+    count(users),
+    count(users.where("createdAt", ">=", since(24))),
+    count(users.where("createdAt", ">=", since(24 * 7))),
+  ]);
+
+  return { registeredUsers, signupsLast24h, signupsLast7d };
 }
 
 module.exports = { runGamificationReconcile };

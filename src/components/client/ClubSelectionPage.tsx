@@ -97,12 +97,11 @@ export default function ClubSelectionPage({ clubs }: ClubSelectionPageProps) {
             mb: 2,
             fontWeight: 900,
             fontSize: { xs: "2.5rem", md: "4rem" },
-            textTransform: "uppercase",
-            letterSpacing: -1,
-            fontFamily: "var(--font-outfit)",
+            letterSpacing: "-0.025em",
+            fontFamily: "var(--font-jakarta)",
           }}
         >
-          Pick Your Club
+          Pick your club
         </Typography>
 
         <Typography
@@ -115,8 +114,8 @@ export default function ClubSelectionPage({ clubs }: ClubSelectionPageProps) {
             mb: 2,
           }}
         >
-          Establish your allegiance. This determines your community consensus
-          and voting power.
+          Your votes count towards your club&apos;s fan consensus — the ratings,
+          the predicted XI and the Fan Man of the Match.
         </Typography>
 
         <Box
@@ -132,13 +131,12 @@ export default function ClubSelectionPage({ clubs }: ClubSelectionPageProps) {
           <Typography
             variant="caption"
             sx={{
-              fontFamily: "var(--font-space-mono)",
               color: theme.palette.warning.main,
               fontWeight: 700,
-              textTransform: "uppercase",
             }}
           >
-            ⚠️ Note: You can only follow one public team at a time.
+            You follow one club at a time. Switching has a 30-day wait, which
+            keeps the consensus honest.
           </Typography>
         </Box>
       </Box>
@@ -234,15 +232,16 @@ export default function ClubSelectionPage({ clubs }: ClubSelectionPageProps) {
             variant="h5"
             sx={{ fontWeight: 900, mb: 1, fontFamily: "var(--font-outfit)" }}
           >
-            Confirm Team?
+            Join this club?
           </Typography>
           <Typography
             variant="body2"
             color="text.secondary"
             sx={{ fontFamily: "var(--font-jakarta)" }}
           >
-            You are joining <strong>{pendingTeam?.name}</strong>. Your community
-            consensus will be tied to this club.
+            You&apos;re joining <strong>{pendingTeam?.name}</strong>. Your
+            predictions and ratings will count towards their fans&apos;
+            consensus.
           </Typography>
         </DialogContent>
         <DialogActions sx={{ justifyContent: "center", pb: 4, gap: 2 }}>

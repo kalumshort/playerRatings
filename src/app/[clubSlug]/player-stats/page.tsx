@@ -2,7 +2,13 @@
 
 import PlayerStatsClient from "@/components/client/PlayerStats/PlayerStatsClient";
 import { Metadata } from "next";
-import { getGroupBySlugServer } from "@/lib/firebase/firebase-admin-queries";
+import { notFound } from "next/navigation";
+import {
+  getGroupBySlugServer,
+  isGroupMemberServer,
+} from "@/lib/firebase/firebase-admin-queries";
+import { getUserIdFromSession } from "@/lib/auth-server";
+import PrivateGroupPlaceholder from "@/components/ui/PrivateGroupPlaceholder";
 import {
   archivedClubSeason,
   isArchivedSeason,
@@ -50,6 +56,18 @@ export default async function PlayerStatsPage({
 }: PageProps) {
   const { clubSlug } = await params;
   const group = await getGroupBySlugServer(clubSlug);
+  if (!group) notFound();
+
+  // Same gate as the other club routes. Without it a non-member of a private
+  // club got an empty leaderboard (the rules deny the reads) instead of the
+  // placeholder explaining why.
+  if (group.isPublic !== true) {
+    const userId = await getUserIdFromSession();
+    const isMember = userId
+      ? await isGroupMemberServer(group.id, userId)
+      : false;
+    if (!isMember) return <PrivateGroupPlaceholder name={group.name} />;
+  }
 
   // Resolved server-side so the rating fetches below start on the right season.
   // An archived club falls back to its last active season.

@@ -174,7 +174,19 @@ export type AnalyticsEvent =
   | "select_club"
   | "join_group"
   // Sharing
-  | "share";
+  | "share"
+  | "share_link_opened"
+  // Activation funnel — guest picks a side, is asked to sign up, signs up.
+  // Declared ahead of the features that fire them so the names are fixed
+  // before any data lands against them.
+  | "guest_vote_started"
+  | "signup_prompt_shown"
+  | "signup_from_vote"
+  | "onboarding_step"
+  // Retention
+  | "push_prompt_shown"
+  | "push_enabled"
+  | "pwa_installed";
 
 /**
  * Fire an event. Safe to call from anywhere, at any time: it no-ops when
