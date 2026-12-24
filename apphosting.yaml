@@ -8,7 +8,17 @@ runConfig:
   # memoryMiB: 512
 
 # Environment variables and secrets.
-# env:
+env:
+  # Web Push (FCM) public VAPID key, from Project settings → Cloud Messaging →
+  # Web Push certificates. Public by design (the private half stays with
+  # Firebase), so it's fine in the repo. BUILD is required: Next.js inlines
+  # NEXT_PUBLIC_ values into the client bundle when it builds.
+  - variable: NEXT_PUBLIC_FIREBASE_VAPID_KEY
+    value: BMgftdX4hy37LlkN20cJ1SL8SJwUSECbNeHoT6GCLIjgYzzZ0rOhgA5ms---Z8rTfA3KvMtVyysb-c4DdM1lk_Y
+    availability:
+      - BUILD
+      - RUNTIME
+
   # Configure environment variables.
   # See https://firebase.google.com/docs/app-hosting/configure#user-defined-environment
   # - variable: MESSAGE
