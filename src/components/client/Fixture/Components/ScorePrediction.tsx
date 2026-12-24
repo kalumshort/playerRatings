@@ -10,6 +10,7 @@ import {
   Avatar,
   useTheme,
   Fade,
+  Button,
 } from "@mui/material";
 import {
   AddRounded,
@@ -27,6 +28,9 @@ import ScorePredictionResults from "./ScorePredictionResults";
 import { useClubView } from "@/context/ClubViewProvider";
 import { AsyncButton } from "@/components/ui/AsyncButton";
 import useAsyncAction from "@/Hooks/useAsyncAction";
+import useGuestPick from "@/Hooks/useGuestPick";
+import LockInPickDialog from "@/components/client/Auth/LockInPickDialog";
+import { describePendingPicks } from "@/lib/guest/pendingPicks";
 
 interface ScorePredictionProps {
   fixture: any;
@@ -57,6 +61,30 @@ export default function ScorePrediction({
   const [homeScore, setHomeScore] = useState(0);
   const [awayScore, setAwayScore] = useState(0);
 
+  // Vote-first: a signed-out fan sets a score now and signs up after. The pick
+  // is held on their device and saved once they're a member.
+  const { canGuestPick, pending: guestPending, savePick } = useGuestPick({
+    groupData,
+    fixture,
+    isPreMatch,
+    season: currentYear,
+  });
+  const guestScore = guestPending?.score
+    ? `${guestPending.score.home}-${guestPending.score.away}`
+    : undefined;
+  const [lockInOpen, setLockInOpen] = useState(false);
+
+  const lockInDialog = canGuestPick && guestPending?.score && (
+    <LockInPickDialog
+      open={lockInOpen}
+      onClose={() => setLockInOpen(false)}
+      group={{ id: String(groupId), name: groupData?.name ?? "the club" }}
+      matchId={matchId}
+      source="score"
+      pickSummary={describePendingPicks(guestPending, fixture.teams)}
+    />
+  );
+
   const { run: submitScore, pending: isSubmitting } = useAsyncAction(
     handlePredictTeamScore,
     {
@@ -67,6 +95,12 @@ export default function ScorePrediction({
   );
 
   const handleTeamScoreSubmit = async () => {
+    if (canGuestPick) {
+      savePick("score", { score: { home: homeScore, away: awayScore } });
+      setLockInOpen(true);
+      return;
+    }
+
     if (!user || !groupId) return;
 
     await submitScore({
@@ -80,13 +114,46 @@ export default function ScorePrediction({
     });
   };
 
-  if (isGuestView || !isPreMatch || storedUsersPredictedScore || !user) {
+  if (
+    (!canGuestPick && (isGuestView || !user)) ||
+    !isPreMatch ||
+    storedUsersPredictedScore ||
+    guestScore
+  ) {
     return (
-      <ScorePredictionResults
-        fixture={fixture}
-        storedUsersPredictedScore={storedUsersPredictedScore}
-        groupId={groupId}
-      />
+      <>
+        <ScorePredictionResults
+          fixture={fixture}
+          storedUsersPredictedScore={storedUsersPredictedScore ?? guestScore}
+          groupId={groupId}
+        >
+          {!storedUsersPredictedScore && guestScore && canGuestPick && (
+            <Stack
+              direction="row"
+              spacing={1}
+              alignItems="center"
+              sx={{ mt: 1 }}
+            >
+              <Typography
+                variant="caption"
+                sx={{ color: "text.secondary", fontSize: "0.7rem" }}
+              >
+                Your pick isn&apos;t counted yet.
+              </Typography>
+              <Button
+                size="small"
+                variant="contained"
+                disableElevation
+                onClick={() => setLockInOpen(true)}
+                sx={{ borderRadius: 2, py: 0.25, fontSize: "0.7rem" }}
+              >
+                Lock it in
+              </Button>
+            </Stack>
+          )}
+        </ScorePredictionResults>
+        {lockInDialog}
+      </>
     );
   }
 
@@ -151,7 +218,7 @@ export default function ScorePrediction({
           variant="contained"
           fullWidth
           loading={isSubmitting}
-          disabled={!user}
+          disabled={!user && !canGuestPick}
           startIcon={<CheckCircleRounded />}
           sx={{
             fontWeight: 900,
@@ -163,7 +230,7 @@ export default function ScorePrediction({
             "&:hover": { bgcolor: theme.palette.primary.dark },
           }}
         >
-          CONFIRM {homeScore}-{awayScore}
+          Confirm {homeScore}-{awayScore}
         </AsyncButton>
       </Fade>
     </Paper>

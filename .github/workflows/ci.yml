@@ -64,6 +64,9 @@ jobs:
       - name: Daily metrics
         run: node functions/test/metrics.test.js
 
+      - name: Vote-first activation
+        run: npm run test:activation
+
       # Functions lint is deliberately not here: it needs functions/ installed
       # for eslint-config-google, and `firebase deploy` already blocks on it
       # via the predeploy hook. A step that cannot fail the build is noise.

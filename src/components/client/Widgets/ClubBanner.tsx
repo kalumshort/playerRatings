@@ -60,8 +60,24 @@ export default function GuestClubBanner({
   return (
     <>
       <BannerContainer>
-        <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          Viewing <strong>{groupData.name}</strong> as a guest.
+        <Typography
+          variant="body2"
+          sx={{ color: "text.secondary", textAlign: "left", pr: 1 }}
+        >
+          {userId ? (
+            <>
+              You&apos;re looking in on <strong>{groupData.name}</strong>.
+            </>
+          ) : canJoin ? (
+            <>
+              Predict, rate and pick the XI with{" "}
+              <strong>{groupData.name}</strong> fans.
+            </>
+          ) : (
+            <>
+              Viewing <strong>{groupData.name}</strong> as a guest.
+            </>
+          )}
         </Typography>
 
         <Stack direction="row" spacing={1}>
@@ -73,7 +89,7 @@ export default function GuestClubBanner({
                 variant="outlined"
                 sx={{ borderRadius: 2 }}
               >
-                Back to My Club
+                Back to my club
               </Button>
               {groupData.isGroupOpen && canJoin && (
                 <Button
@@ -82,7 +98,7 @@ export default function GuestClubBanner({
                   variant="contained" // Switched to contained for primary action
                   sx={{ borderRadius: 2 }}
                 >
-                  Join Group
+                  Join club
                 </Button>
               )}
             </>
@@ -99,7 +115,7 @@ export default function GuestClubBanner({
                 {/* Was branched on groupType to say "Join Group" for community
                     groups. Both are clubs now, so the branch said the same
                     thing twice. */}
-                Join Club
+                Join free
               </Button>
             )
           )}

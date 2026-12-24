@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, ReactNode } from "react";
 import {
   Box,
   Paper,
@@ -19,17 +19,21 @@ import {
 } from "@mui/icons-material";
 import { useSelector } from "react-redux";
 import { RootState } from "@/lib/redux/store";
+import { basedOnFans, hasEnoughVotes } from "@/lib/utils/socialProof";
 
 interface ScoreResultsProps {
   fixture: any;
   storedUsersPredictedScore?: string;
   groupId: string;
+  /** Rendered under the breakdown button: the guest's "Lock it in" prompt. */
+  children?: ReactNode;
 }
 
 export default function ScorePredictionResults({
   fixture,
   storedUsersPredictedScore,
   groupId,
+  children,
 }: ScoreResultsProps) {
   const theme = useTheme() as any;
   const [open, setOpen] = useState(false);
@@ -41,14 +45,14 @@ export default function ScorePredictionResults({
   );
 
   // 2. DATA PROCESSING
-  const scoreData = useMemo(() => {
+  const { scoreData, totalVotes } = useMemo(() => {
     const data = matchPredictions?.scorePredictions || {};
     const totalVotes = Object.values(data).reduce(
       (a: any, b: any) => a + b,
       0,
     ) as number;
 
-    return Object.entries(data)
+    const scoreData = Object.entries(data)
       .map(([score, count]: [string, any]) => ({
         score,
         count,
@@ -56,9 +60,13 @@ export default function ScorePredictionResults({
       }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 5);
+
+    return { scoreData, totalVotes };
   }, [matchPredictions]);
 
-  const hasData = scoreData.length > 0;
+  // One fan's guess isn't a consensus. Below the threshold the card invites
+  // fans to be first rather than presenting a lone pick as the crowd's view.
+  const hasData = hasEnoughVotes(totalVotes) && scoreData.length > 0;
   const consensusScore = hasData ? scoreData[0]?.score : "-";
 
   return (
@@ -132,6 +140,15 @@ export default function ScorePredictionResults({
         >
           {hasData ? "VIEW BREAKDOWN" : "AWAITING VOTES"}
         </Button>
+
+        <Typography
+          variant="caption"
+          sx={{ mt: 1, color: "text.secondary", fontSize: "0.65rem" }}
+        >
+          {basedOnFans(totalVotes)}
+        </Typography>
+
+        {children}
       </Paper>
 
       {/* --- ANALYTICS MODAL --- */}

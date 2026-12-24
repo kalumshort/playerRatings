@@ -45,7 +45,7 @@ export default function AuthDialog({ open, onClose, group }: AuthDialogProps) {
       <DialogTitle sx={{ pb: 1 }}>
         <Box display="flex" justifyContent="space-between" alignItems="center">
           <Typography variant="h6" fontWeight="bold">
-            {group ? "Join the Squad" : "Welcome Back"}
+            {group ? `Join ${group.name} fans` : "Sign in to 11Votes"}
           </Typography>
           <IconButton onClick={onClose} size="small" aria-label="Close">
             <CloseIcon />
@@ -65,8 +65,9 @@ export default function AuthDialog({ open, onClose, group }: AuthDialogProps) {
             }}
           >
             <Typography variant="body2" textAlign="center">
-              Sign up now to automatically join <strong>{group.name}</strong>{" "}
-              and start voting on match days!
+              Free, and it takes ten seconds. You&apos;ll join{" "}
+              <strong>{group.name}</strong> and can predict, rate and pick the
+              XI every matchday.
             </Typography>
           </Box>
         )}

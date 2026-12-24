@@ -13,8 +13,10 @@ import PageSkeleton from "@/components/ui/PageSkeleton";
 import LatestFixtureItem from "./Fixture/FixtureHeader/LatestFixtureItem";
 import UpcomingFixturesCard from "./Schedule/UpcomingFixturesCard";
 import LatestTeamSeasonRating from "./PlayerRatings/LatestTeamSeasonRating";
+import FirstCallCard from "./Widgets/FirstCallCard";
 
 interface GroupHomeClientProps {
+  groupId: string;
   /**
    * The club's corner of the league table, rendered on the server.
    *
@@ -26,6 +28,7 @@ interface GroupHomeClientProps {
 }
 
 export default function GroupHomeClient({
+  groupId,
   leagueSummary,
 }: GroupHomeClientProps) {
   const loading = useSelector(selectFixturesLoading);
@@ -76,6 +79,17 @@ export default function GroupHomeClient({
         {/* --- LEFT COLUMN --- */}
         <Grid size={{ xs: 12, md: 8 }}>
           <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            {/* Only straight after joining: their first call, before anything
+                else. Renders nothing the rest of the time. */}
+            <Box
+              sx={{
+                px: { xs: 2, md: 0 },
+                pt: { xs: 2, md: 0 },
+                "&:empty": { display: "none" },
+              }}
+            >
+              <FirstCallCard groupId={groupId} />
+            </Box>
             {/* Full-bleed, so its squared top corners meet the app bar. */}
             <LatestFixtureItem />
             {/* Everything below the hero is inset on mobile — edge to edge, the

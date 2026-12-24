@@ -82,7 +82,10 @@ export const useAuth = (): AuthContextType => {
 // Helpers
 // ────────────────────────────────────────────────
 
-async function mintSessionCookie(user: User): Promise<void> {
+// Exported for flows that must refresh server-rendered data straight after a
+// sign-in (the lock-in dialog). onAuthStateChanged mints one too, but on its
+// own schedule, and router.refresh() could otherwise beat it to the server.
+export async function mintSessionCookie(user: User): Promise<void> {
   try {
     const idToken = await user.getIdToken();
     const res = await fetch("/api/auth/session", {

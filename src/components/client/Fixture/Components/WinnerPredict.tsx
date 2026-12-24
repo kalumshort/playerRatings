@@ -10,6 +10,7 @@ import {
   useTheme,
   Fade,
   CircularProgress,
+  Button,
 } from "@mui/material";
 import { CheckCircleRounded, EmojiEventsRounded } from "@mui/icons-material";
 import { useSelector } from "react-redux";
@@ -20,6 +21,10 @@ import { RootState } from "@/lib/redux/store";
 import { handlePredictWinningTeam } from "@/lib/firebase/client-actions";
 import { useClubView } from "@/context/ClubViewProvider";
 import useAsyncAction from "@/Hooks/useAsyncAction";
+import useGuestPick from "@/Hooks/useGuestPick";
+import LockInPickDialog from "@/components/client/Auth/LockInPickDialog";
+import { describePendingPicks } from "@/lib/guest/pendingPicks";
+import { basedOnFans, hasEnoughVotes } from "@/lib/utils/socialProof";
 
 interface WinnerPredictProps {
   fixture: any;
@@ -52,7 +57,24 @@ export default function WinnerPredict({
   );
 
   const userChoice = usersMatchData?.result;
-  const showResults = isGuestView || !isPreMatch || !user || !!userChoice;
+
+  // Vote-first: a signed-out fan can pick now and sign up after. The pick is
+  // held on their device until they're a member, then saved for real.
+  const { canGuestPick, pending: guestPending, savePick } = useGuestPick({
+    groupData,
+    fixture,
+    isPreMatch,
+    season: currentYear,
+  });
+  const guestChoice = guestPending?.winner;
+  const selectedChoice = userChoice ?? guestChoice;
+  const [lockInOpen, setLockInOpen] = useState(false);
+
+  const showResults =
+    (!canGuestPick && (isGuestView || !user)) ||
+    !isPreMatch ||
+    !!userChoice ||
+    !!guestChoice;
 
   const {
     totalVotes = 0,
@@ -78,8 +100,20 @@ export default function WinnerPredict({
     },
   );
 
+  // Percentages from a handful of votes mislead ("100% back a win"), so the
+  // split only shows once enough fans have called it.
+  const showSplit = showResults && hasEnoughVotes(totalVotes);
+
   const handleWinningTeamPredict = async (choice: string) => {
-    if (showResults || pending || !user || !groupId) return;
+    if (showResults || pending) return;
+
+    if (canGuestPick) {
+      savePick("winner", { winner: choice as "home" | "draw" | "away" });
+      setLockInOpen(true);
+      return;
+    }
+
+    if (!user || !groupId) return;
 
     setPendingChoice(choice);
     try {
@@ -136,7 +170,7 @@ export default function WinnerPredict({
         }}
       >
         {(["home", "draw", "away"] as const).map((type) => {
-          const isSelected = userChoice === type;
+          const isSelected = selectedChoice === type;
           const pct = percentages[type];
 
           return (
@@ -197,7 +231,7 @@ export default function WinnerPredict({
                 },
               })}
             >
-              {showResults && totalVotes > 0 && (
+              {showSplit && (
                 <Box
                   sx={{
                     position: "absolute",
@@ -262,7 +296,7 @@ export default function WinnerPredict({
                       mb: 1,
                       mx: "auto",
                       filter:
-                        showResults && totalVotes === 0
+                        showResults && !showSplit
                           ? "grayscale(1)"
                           : "none",
                     }}
@@ -296,7 +330,7 @@ export default function WinnerPredict({
                           color: isSelected ? "primary.main" : "text.primary",
                         }}
                       >
-                        {totalVotes > 0 ? `${Math.round(pct)}%` : "-"}
+                        {showSplit ? `${Math.round(pct)}%` : "-"}
                       </Typography>
                     </motion.div>
                   )}
@@ -311,40 +345,71 @@ export default function WinnerPredict({
       <Box sx={{ minHeight: "24px" }}>
         {showResults && (
           <Fade in timeout={800}>
-            <Box>
-              {user ? (
+            <Stack spacing={0.75} alignItems="center">
+              {userChoice ? (
                 <Stack direction="row" spacing={1} alignItems="center">
                   <CheckCircleRounded color="primary" sx={{ fontSize: 16 }} />
                   <Typography
                     variant="caption"
                     color="primary"
-                    sx={{
-                      fontWeight: 900,
-                      textTransform: "uppercase",
-                      fontSize: "0.65rem",
-                    }}
+                    sx={{ fontWeight: 800, fontSize: "0.7rem" }}
                   >
-                    {userChoice
-                      ? `LOCKED IN: ${userChoice === "draw" ? "DRAW" : fixture.teams[userChoice].name}`
-                      : "VOTE RECORDED"}
+                    Locked in:{" "}
+                    {userChoice === "draw"
+                      ? "a draw"
+                      : fixture.teams[userChoice]?.name}
                   </Typography>
                 </Stack>
+              ) : guestChoice ? (
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <Typography
+                    variant="caption"
+                    sx={{ color: "text.secondary", fontSize: "0.7rem" }}
+                  >
+                    Your pick isn&apos;t counted yet.
+                  </Typography>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    disableElevation
+                    onClick={() => setLockInOpen(true)}
+                    sx={{ borderRadius: 2, py: 0.25, fontSize: "0.7rem" }}
+                  >
+                    Lock it in
+                  </Button>
+                </Stack>
               ) : (
-                <Typography
-                  variant="caption"
-                  sx={{
-                    opacity: 0.6,
-                    fontStyle: "italic",
-                    fontSize: "0.65rem",
-                  }}
-                >
-                  Sign in to vote.
-                </Typography>
+                !user &&
+                !canGuestPick && (
+                  <Typography
+                    variant="caption"
+                    sx={{ opacity: 0.6, fontSize: "0.7rem" }}
+                  >
+                    Sign in to vote.
+                  </Typography>
+                )
               )}
-            </Box>
+              <Typography
+                variant="caption"
+                sx={{ color: "text.secondary", fontSize: "0.65rem" }}
+              >
+                {basedOnFans(totalVotes)}
+              </Typography>
+            </Stack>
           </Fade>
         )}
       </Box>
+
+      {canGuestPick && guestChoice && (
+        <LockInPickDialog
+          open={lockInOpen}
+          onClose={() => setLockInOpen(false)}
+          group={{ id: String(groupId), name: groupData?.name ?? "the club" }}
+          matchId={matchId}
+          source="winner"
+          pickSummary={describePendingPicks(guestPending, fixture.teams)}
+        />
+      )}
     </Paper>
   );
 }

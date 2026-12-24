@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { useDispatch } from "react-redux";
 import { doc, onSnapshot } from "firebase/firestore";
 import { clientDB } from "@/lib/firebase/client";
-import { getAuth } from "firebase/auth";
+import { useAuth } from "@/context/AuthContext";
 import { fetchUserMatchData } from "@/lib/redux/slices/userDataSlice";
 
 interface UsersMatchDataListenerProps {
@@ -23,18 +23,20 @@ export const UsersMatchDataListener = ({
   currentYear,
 }: UsersMatchDataListenerProps) => {
   const dispatch = useDispatch();
+  // From context rather than getAuth().currentUser, so signing in on this page
+  // (the vote-first lock-in) starts the listener. currentUser was read once at
+  // mount and never again, so a fan's replayed pick didn't show until reload.
+  const { user } = useAuth();
+  const uid = user?.uid;
 
   useEffect(() => {
-    const auth = getAuth();
-    const user = auth.currentUser;
-
     // Guard: We need a user, a group, and a match to listen
-    if (!user || !groupId || !matchId) return;
+    if (!uid || !groupId || !matchId) return;
 
     const matchRef = doc(
       clientDB,
       "users",
-      user.uid,
+      uid,
       "groups",
       groupId,
       "seasons",
@@ -63,7 +65,7 @@ export const UsersMatchDataListener = ({
     );
 
     return () => unsubscribe();
-  }, [dispatch, matchId, groupId, currentYear]);
+  }, [dispatch, uid, matchId, groupId, currentYear]);
 
   return null;
 };
