@@ -100,7 +100,7 @@ export default async function ClubPage({ params }: Props) {
           ]),
         ]}
       />
-      <GroupHomeClient leagueSummary={leagueSummary} />
+      <GroupHomeClient groupId={group.id} leagueSummary={leagueSummary} />
     </>
   );
 }

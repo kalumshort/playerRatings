@@ -10,6 +10,8 @@ import ClubBanner from "@/components/client/Widgets/ClubBanner";
 import ArchivedClubNotice from "@/components/client/Widgets/ArchivedClubNotice";
 import { getUserData } from "@/lib/firebase/firebase-admin-queries";
 import { ClubViewProvider } from "@/context/ClubViewProvider";
+import PendingPicksReplayer from "@/components/client/Listeners/PendingPicksReplayer";
+import DisplayNamePrompt from "@/components/client/Auth/DisplayNamePrompt";
 
 export default async function ClubLayout({ children, params }) {
   const { clubSlug } = await params;
@@ -100,6 +102,11 @@ export default async function ClubLayout({ children, params }) {
           isGuestView={isGuestView}
         />
       )}
+
+      {/* Saves picks the fan made as a guest, once they're a member. */}
+      <PendingPicksReplayer groupId={groupId} />
+      {/* Asks a fan with no name for one, once they've voted. */}
+      <DisplayNamePrompt />
 
       <ClubBanner
         isGuestView={isGuestView}

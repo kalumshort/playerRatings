@@ -25,6 +25,7 @@ import { getClubAccent } from "@/lib/utils/clubBranding";
 import { handleAddUserToGroup } from "@/lib/firebase/client-actions";
 import { Spinner } from "@/components/ui/Spinner"; // Using your existing Spinner
 import { toast } from "sonner";
+import { markJustJoined } from "@/lib/onboarding";
 
 interface ClubSelectionPageProps {
   /**
@@ -59,6 +60,8 @@ export default function ClubSelectionPage({ clubs }: ClubSelectionPageProps) {
         userData: user,
         groupId: team.teamId,
       });
+      // The club home reads this once to lead with the fan's first call.
+      markJustJoined(String(team.teamId));
       // Redirect handled by RootPage/Server logic
     } catch (e) {
       console.error(e);

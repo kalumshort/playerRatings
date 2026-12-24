@@ -11,12 +11,15 @@ interface LoginProps {
   // null keeps the user where they are, for hosts that navigate themselves —
   // the invite page redeems the code first and then routes into the group.
   redirectTo?: string | null;
+  /** Runs after any successful sign-up or login, before any redirect. */
+  onSuccess?: () => void | Promise<void>;
 }
 
 export default function Login({
   groupId,
   mode = "auth",
   redirectTo = "/",
+  onSuccess,
 }: LoginProps) {
   const theme = useTheme();
   const isSignupOnly = mode === "signup";
@@ -38,7 +41,12 @@ export default function Login({
       {/* Pass the mode to AuthTabs. 
           If mode is signup, AuthTabs will hide the "Login" tab automatically.
       */}
-      <AuthTabs groupId={groupId} mode={mode} redirectTo={redirectTo} />
+      <AuthTabs
+        groupId={groupId}
+        mode={mode}
+        redirectTo={redirectTo}
+        onSuccess={onSuccess}
+      />
 
       <Divider
         sx={{
@@ -58,14 +66,18 @@ export default function Login({
             letterSpacing: 1,
           }}
         >
-          {isSignupOnly ? "Or Join With" : "OR"}
+          {isSignupOnly ? "Or join with" : "Or"}
         </Typography>
       </Divider>
 
       {/* Ensure GoogleButton is also aware of the groupId 
           to trigger the server-side join logic on callback.
       */}
-      <GoogleButton groupId={groupId} redirectTo={redirectTo} />
+      <GoogleButton
+        groupId={groupId}
+        redirectTo={redirectTo}
+        onSuccess={onSuccess}
+      />
 
       {isSignupOnly && (
         <Typography
