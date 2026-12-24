@@ -12,6 +12,7 @@ import { getUserData } from "@/lib/firebase/firebase-admin-queries";
 import { ClubViewProvider } from "@/context/ClubViewProvider";
 import PendingPicksReplayer from "@/components/client/Listeners/PendingPicksReplayer";
 import DisplayNamePrompt from "@/components/client/Auth/DisplayNamePrompt";
+import PushPrompt from "@/components/client/Widgets/PushPrompt";
 
 export default async function ClubLayout({ children, params }) {
   const { clubSlug } = await params;
@@ -107,6 +108,8 @@ export default async function ClubLayout({ children, params }) {
       <PendingPicksReplayer groupId={groupId} />
       {/* Asks a fan with no name for one, once they've voted. */}
       <DisplayNamePrompt />
+      {/* Then, once the name's settled, offers matchday pushes. */}
+      <PushPrompt />
 
       <ClubBanner
         isGuestView={isGuestView}

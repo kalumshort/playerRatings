@@ -183,6 +183,7 @@ export type AnalyticsEvent =
   | "signup_prompt_shown"
   | "signup_from_vote"
   | "email_link_sent"
+  | "calendar_subscribe"
   | "onboarding_step"
   // Retention
   | "push_prompt_shown"

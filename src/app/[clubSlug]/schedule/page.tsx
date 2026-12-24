@@ -13,9 +13,11 @@ import PrivateGroupPlaceholder from "@/components/ui/PrivateGroupPlaceholder";
 import { Box } from "@mui/material";
 import {
   archivedClubSeason,
+  CURRENT_SEASON,
   isArchivedSeason,
   resolveSeason,
 } from "@/lib/config/season";
+import CalendarSubscribe from "@/components/client/Schedule/CalendarSubscribe";
 
 interface PageProps {
   params: Promise<{ clubSlug: string }>;
@@ -113,6 +115,10 @@ export default async function SchedulePage({
         season={season}
         clubId={clubId}
       />
+      {/* The feed only serves public clubs, and only the current season. */}
+      {group.isPublic === true && season === CURRENT_SEASON && (
+        <CalendarSubscribe clubSlug={clubSlug} clubName={group.name} />
+      )}
     </Box>
   );
 }

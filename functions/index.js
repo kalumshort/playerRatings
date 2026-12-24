@@ -35,6 +35,14 @@ const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { computeMatchXp } = require("./gamification/computeMatchXp");
 const { applyXpDelta } = require("./gamification/progressStore");
 const { runGamificationReconcile } = require("./gamification/reconcileJob");
+const {
+  processMatchMilestones,
+  processClosingSoon,
+} = require("./notifications/notify");
+const {
+  CLOSING_SOON_MIN_SECONDS,
+  CLOSING_SOON_MAX_SECONDS,
+} = require("./notifications/milestones");
 
 const nodemailer = require("nodemailer");
 
@@ -399,11 +407,69 @@ exports.scheduledLiveMatchUpdate = onSchedule(
         );
       }
 
+      // 5. MATCHDAY PUSHES (lineups, ratings open, full time)
+      //
+      // Club tier only: those are the fixtures with hubs, so the only ones
+      // with anyone to tell. Each milestone is claimed on the fixture doc in
+      // a transaction, so this can run every minute (and overlap itself)
+      // without sending anything twice. processMatchMilestones never throws.
+      const clubTier = new Set(
+        candidates.filter((c) => c.tier === "club").map((c) => c.id),
+      );
+      await Promise.all(
+        matchesToUpdate
+          .filter((id, i) => clubTier.has(id) && results[i].status === "fulfilled")
+          .map((id) =>
+            processMatchMilestones(
+              db,
+              db.collection(`fixtures/${SEASON}/fixtures`).doc(String(id)),
+              logger,
+            ),
+          ),
+      );
+
       logger.info("Live update cycle completed.");
     } catch (error) {
       logger.error("Error in scheduledLiveMatchUpdate:", error);
       throw error;
     }
+  },
+);
+
+/**
+ * "Predictions close in 2 hours" pushes.
+ *
+ * Separate from the live poller because that only looks an hour ahead. Every
+ * 15 minutes it reads fixtures kicking off 30 minutes to 2 hours from now;
+ * isClosingSoonDue picks the ones in the window, and the claim on the fixture
+ * doc stops a second run sending again. Fans who've already made a call for
+ * the match are skipped.
+ */
+exports.scheduledClosingSoonPush = onSchedule(
+  {
+    schedule: "every 15 minutes",
+    timeoutSeconds: 120,
+    memory: "256MiB",
+  },
+  async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const snapshot = await db
+      .collection(`fixtures/${SEASON}/fixtures`)
+      .where("timestamp", ">=", now + CLOSING_SOON_MIN_SECONDS)
+      .where("timestamp", "<=", now + CLOSING_SOON_MAX_SECONDS)
+      .get();
+
+    const due = snapshot.docs.filter(
+      (doc) => (doc.data().livePollTier || "club") === "club",
+    );
+    if (due.length === 0) return;
+
+    await Promise.all(
+      due.map((doc) =>
+        processClosingSoon(db, doc.ref, String(SEASON), now, logger),
+      ),
+    );
+    logger.info(`Closing-soon check ran for ${due.length} fixture(s).`);
   },
 );
 

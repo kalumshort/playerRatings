@@ -64,8 +64,14 @@ jobs:
       - name: Daily metrics
         run: node functions/test/metrics.test.js
 
+      - name: Matchday notification rules
+        run: node functions/test/notifications.test.js
+
       - name: Vote-first activation
         run: npm run test:activation
+
+      - name: Calendar feed
+        run: npm run test:calendar
 
       # Functions lint is deliberately not here: it needs functions/ installed
       # for eslint-config-google, and `firebase deploy` already blocks on it

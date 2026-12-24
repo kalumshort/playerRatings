@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Outfit, Plus_Jakarta_Sans, Space_Mono } from "next/font/google";
 import ThemeRegistry from "@/components/client/ThemeRegistry";
 import StoreProvider from "@/lib/redux/StoreProvider";
@@ -11,6 +11,7 @@ import { DrawerProvider } from "@/components/client/Header/DrawerContext";
 import AppToaster from "@/components/client/AppToaster";
 import NavigationLoader from "@/components/client/Widgets/NavigationLoader";
 import Analytics from "@/components/client/Analytics";
+import PushManager from "@/components/client/Listeners/PushManager";
 import { Suspense } from "react";
 import { X_HANDLE } from "@/lib/config/brand";
 import { getUserHomeSlugServer } from "@/lib/firebase/firebase-admin-queries";
@@ -57,6 +58,13 @@ export const metadata: Metadata = {
   description:
     "Predict the result, build the XI, and rate every player. 11Votes turns your club's votes into one matchday consensus.",
   applicationName: "11Votes",
+  // Installed on an iPhone's Home Screen, open full screen like an app. iOS
+  // only delivers web push to sites installed this way.
+  appleWebApp: {
+    capable: true,
+    title: "11Votes",
+    statusBarStyle: "black-translucent",
+  },
   openGraph: {
     siteName: "11Votes",
     locale: "en_GB",
@@ -68,6 +76,10 @@ export const metadata: Metadata = {
     site: X_HANDLE,
     creator: X_HANDLE,
   },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#09090B",
 };
 
 export default async function RootLayout({
@@ -122,6 +134,7 @@ export default async function RootLayout({
                 <Suspense fallback={null}>
                   <Analytics />
                 </Suspense>
+                <PushManager />
               </DrawerProvider>
             </ThemeRegistry>
           </StoreProvider>

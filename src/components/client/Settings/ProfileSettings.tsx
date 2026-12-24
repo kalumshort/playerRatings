@@ -10,12 +10,13 @@ import {
   useTheme,
   Grid,
 } from "@mui/material";
-import { User, Users } from "lucide-react";
+import { Bell, User, Users } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
 // Components
 import AccountTab from "./AccountTab";
 import GroupsTab from "./GroupsTab";
+import NotificationsTab from "./NotificationsTab";
 import UpdateEmailModal from "@/components/client/Auth/UpdateEmailModal";
 import UpdatePasswordModal from "@/components/client/Auth/UpdatePasswordModal";
 import AddPasswordModal from "@/components/client/Auth/SocialAddPasswordModal";
@@ -78,6 +79,13 @@ export default function ProfileSettings() {
               Your Groups
             </Typography>
             <GroupsTab />
+            <Typography
+              variant="h5"
+              sx={{ mt: 4, mb: 3, fontWeight: 800, color: "text.primary" }}
+            >
+              Notifications
+            </Typography>
+            <NotificationsTab />
           </Grid>
         </Grid>
         {/* Render Modals at Root */}
@@ -119,17 +127,23 @@ export default function ProfileSettings() {
           label="Clubs"
           sx={{ fontWeight: 700, minHeight: 48 }}
         />
+        <Tab
+          icon={<Bell size={18} />}
+          iconPosition="start"
+          label="Alerts"
+          sx={{ fontWeight: 700, minHeight: 48 }}
+        />
       </Tabs>
 
-      {activeTab === 0 ? (
+      {activeTab === 0 && (
         <AccountTab
           onOpenEmail={() => setEmailModalOpen(true)}
           onOpenPassword={() => setChangePwModalOpen(true)}
           onOpenSocialAdd={() => setAddPwModalOpen(true)}
         />
-      ) : (
-        <GroupsTab />
       )}
+      {activeTab === 1 && <GroupsTab />}
+      {activeTab === 2 && <NotificationsTab />}
 
       <SettingsModals
         state={{ emailModalOpen, changePwModalOpen, addPwModalOpen }}

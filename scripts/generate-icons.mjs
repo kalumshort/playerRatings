@@ -2,7 +2,7 @@
 //
 // Run from the repo root:  node <this file>
 import sharp from "sharp";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 
 const MASTER = "public/assets/logo/11Votes_Icon_Blue.png";
 
@@ -14,13 +14,13 @@ const TRANSPARENT = { r: 0, g: 0, b: 0, alpha: 0 };
  * The master is 1024x1008 — not square — so resizing it straight into a square
  * favicon would squash the mark. `fit: "contain"` keeps the aspect and pads.
  */
-async function square(size, { background } = {}) {
+async function square(size, { background, scale: scaleOverride } = {}) {
   const trimmed = await sharp(MASTER).trim().toBuffer();
 
   // A little breathing room stops a browser's own rounded-corner masking from
   // clipping the mark's white outline — but only where there are pixels to
   // spare. At 16px a 1px border is 12% of the icon, so those go full bleed.
-  const scale = size >= 64 ? 0.92 : 1;
+  const scale = scaleOverride ?? (size >= 64 ? 0.92 : 1);
   const inner = Math.round(size * scale);
   const pad = Math.floor((size - inner) / 2);
 
@@ -92,8 +92,24 @@ writeFileSync(
   await square(180, { background: "#ffffff" }),
 );
 
+// PWA install icons, referenced by src/app/manifest.ts.
+//  - 512 transparent: the "any" icon Chrome shows in install prompts.
+//  - 512 maskable: Android crops these to a circle or squircle, so the mark sits
+//    inside the 80% safe zone on the app's background colour.
+mkdirSync("public/icons", { recursive: true });
+writeFileSync("public/icons/icon-512.png", await square(512, {}));
+writeFileSync(
+  "public/icons/icon-maskable-512.png",
+  await square(512, { background: "#09090B", scale: 0.66 }),
+);
+
 console.log("favicon.ico  ", ico.length, "bytes (16, 32, 48)");
-for (const f of ["src/app/icon.png", "src/app/apple-icon.png"]) {
+for (const f of [
+  "src/app/icon.png",
+  "src/app/apple-icon.png",
+  "public/icons/icon-512.png",
+  "public/icons/icon-maskable-512.png",
+]) {
   const m = await sharp(f).metadata();
   console.log(f.padEnd(22), `${m.width}x${m.height}`, m.hasAlpha ? "RGBA" : "RGB");
 }
