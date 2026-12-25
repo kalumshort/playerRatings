@@ -67,6 +67,26 @@ const fetchFootballApi = async (endpoint, params = {}, options = {}) => {
 
     const data = response.data.response;
 
+    // API-Football reports account problems (expired plan, a season the plan
+    // doesn't cover, daily request limit, bad key) as HTTP 200 with an
+    // `errors` object and an empty `response`. Reading only `response` turned
+    // a lapsed subscription into weeks of "No data found" with the real
+    // reason thrown away. Surface it, and never treat it as an empty result.
+    const apiErrors = response.data?.errors;
+    const hasApiErrors = Array.isArray(apiErrors)
+      ? apiErrors.length > 0
+      : apiErrors && Object.keys(apiErrors).length > 0;
+    if (hasApiErrors) {
+      const reason = Object.entries(apiErrors)
+        .map(([key, value]) => `${key}: ${value}`)
+        .join("; ");
+      const err = new Error(
+        `API-Football refused ${endpoint} (${JSON.stringify(params)}): ${reason}`,
+      );
+      err.apiErrors = apiErrors;
+      throw err;
+    }
+
     if (!data || (Array.isArray(data) && data.length === 0)) {
       if (options.allowEmpty) {
         return [];
