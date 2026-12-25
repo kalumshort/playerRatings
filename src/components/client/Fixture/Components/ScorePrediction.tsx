@@ -125,6 +125,7 @@ export default function ScorePrediction({
         <ScorePredictionResults
           fixture={fixture}
           storedUsersPredictedScore={storedUsersPredictedScore ?? guestScore}
+          isCounted={Boolean(storedUsersPredictedScore)}
           groupId={groupId}
         >
           {!storedUsersPredictedScore && guestScore && canGuestPick && (

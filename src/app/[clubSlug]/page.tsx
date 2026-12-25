@@ -9,8 +9,11 @@ import {
   getClubCompetitionsServer,
   getGroupBySlugServer,
   getLeagueTableServer,
+  getSeasonConfigServer,
   isGroupMemberServer,
 } from "@/lib/firebase/firebase-admin-queries";
+import { WRAPPED_SEASON, showWrappedOnHome } from "@/lib/config/wrapped";
+import WrappedHomeCard from "@/components/seo/WrappedHomeCard";
 import { getUserIdFromSession } from "@/lib/auth-server";
 import PrivateGroupPlaceholder from "@/components/ui/PrivateGroupPlaceholder";
 import MiniLeagueTable from "@/components/client/Table/MiniLeagueTable";
@@ -77,11 +80,18 @@ export default async function ClubPage({ params }: Props) {
   // client component because standings are a server read; everything else on
   // this page comes from Redux via the layout's initializer.
   const season = resolveSeason(undefined, archivedClubSeason(group));
-  const leagueSummary = await buildLeagueSummary(
-    group.groupClubId,
-    clubSlug,
-    season,
-  );
+  const [leagueSummary, seasonConfig] = await Promise.all([
+    buildLeagueSummary(group.groupClubId, clubSlug, season),
+    getSeasonConfigServer(),
+  ]);
+
+  const wrappedCard = showWrappedOnHome(seasonConfig.wrappedOpensAt) ? (
+    <WrappedHomeCard
+      clubSlug={clubSlug}
+      clubName={group.name}
+      season={WRAPPED_SEASON}
+    />
+  ) : null;
 
   return (
     <>
@@ -100,7 +110,11 @@ export default async function ClubPage({ params }: Props) {
           ]),
         ]}
       />
-      <GroupHomeClient groupId={group.id} leagueSummary={leagueSummary} />
+      <GroupHomeClient
+        groupId={group.id}
+        leagueSummary={leagueSummary}
+        wrappedCard={wrappedCard}
+      />
     </>
   );
 }

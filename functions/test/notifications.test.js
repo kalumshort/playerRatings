@@ -17,6 +17,7 @@ const {
   resultMessage,
   messageFor,
 } = require("../notifications/milestones");
+const { wrappedLaunchDue, LAUNCH_WINDOW_MS } = require("../notifications/wrapped");
 
 let passed = 0;
 let failed = 0;
@@ -169,6 +170,34 @@ it("perfect XI and player to watch read naturally", () => {
 it("no points gets an honest, short message", () => {
   const m = resultMessage(fixture("FT"), { points: 0, breakdown: {} });
   assert.equal(m.title, "Arsenal v Chelsea: no points this time");
+});
+
+console.log("\nSeason Wrapped launch");
+
+const OPENS = "2027-05-30T17:00:00Z";
+const OPENS_MS = Date.parse(OPENS);
+
+it("not due before Wrapped opens", () => {
+  assert.equal(wrappedLaunchDue({ wrappedOpensAt: OPENS }, OPENS_MS - 1).due, false);
+});
+
+it("due once open, for the season that started the August before", () => {
+  const out = wrappedLaunchDue({ wrappedOpensAt: OPENS }, OPENS_MS + 2 * HOUR * 1000);
+  assert.deepEqual(out, { due: true, season: "2026" });
+});
+
+it("not due again once sent for that season", () => {
+  const config = { wrappedOpensAt: OPENS, wrappedPushSentFor: "2026" };
+  assert.equal(wrappedLaunchDue(config, OPENS_MS + HOUR * 1000).due, false);
+});
+
+it("not due long after opening (a late deploy doesn't push in July)", () => {
+  assert.equal(wrappedLaunchDue({ wrappedOpensAt: OPENS }, OPENS_MS + LAUNCH_WINDOW_MS + 1).due, false);
+});
+
+it("not due without a date in config/season", () => {
+  assert.equal(wrappedLaunchDue(null, OPENS_MS).due, false);
+  assert.equal(wrappedLaunchDue({ wrappedOpensAt: "soon" }, OPENS_MS).due, false);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

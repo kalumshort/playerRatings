@@ -23,7 +23,7 @@ import {
  * Mounted in the club layout so every way in ends here: the lock-in dialog,
  * signing in from the menu later, or an email link that reopens the page. It
  * waits for the server to agree the fan is a member (isGuestView false), since
- * the predictions rules refuse anyone else and the write would only fail.
+ * the server only counts a member's picks in the crowd totals.
  *
  * The handlers are idempotent per user, so a second run (two tabs, a remount)
  * changes nothing.

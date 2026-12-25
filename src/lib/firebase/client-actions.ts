@@ -104,16 +104,17 @@ interface RatingData {
 }
 
 /**
- * The predictions doc has no dedup in firestore.rules (only touchesOnly), so
- * these writers are responsible for their own idempotency.
+ * Predictions are written to the fan's own match doc and nowhere else.
  *
- * Shape shared by the three below: read ONLY the user's own match doc inside
- * the transaction, then write the group aggregate with increment(±1) sentinels.
- * Reading the group doc would be the obvious move but is wrong — Firestore
- * transactions are optimistic, so every doc you read becomes a contention
- * point, and predictions/{matchId} is the hot doc at kickoff. The user's doc
- * has exactly one writer, so contention stays at zero. Cost is unchanged:
- * updateOrSet already did a getDoc.
+ * The crowd totals in groups/{g}/seasons/{s}/predictions/{matchId} are
+ * computed server-side by the onUserMatchWrite trigger from these docs
+ * (functions/gamification/predictionAggregate.js), and firestore.rules refuses
+ * client writes to them. They used to be client increments, which any member
+ * could forge. The totals arrive through GroupPredictionsListener a moment
+ * after the vote.
+ *
+ * The transaction reads only the fan's own doc, so a retried tap of the same
+ * pick is a no-op and isn't reported to analytics twice.
  */
 export const handlePredictWinningTeam = async ({
   groupId,
@@ -124,11 +125,6 @@ export const handlePredictWinningTeam = async ({
 }: VoteParams & { choice: "home" | "draw" | "away" }) => {
   validateParams({ groupId, currentYear, matchId, userId });
 
-  const groupRef = doc(
-    clientDB,
-    `groups/${groupId}/seasons/${currentYear}/predictions`,
-    matchId,
-  );
   const userRef = doc(
     clientDB,
     `users/${userId}/groups/${groupId}/seasons/${currentYear}/matches`,
@@ -143,15 +139,6 @@ export const handlePredictWinningTeam = async ({
     // Re-running the same vote (a retry after a dropped connection) is a no-op.
     if (previous === choice) return { changed: false, previous };
 
-    const result: Record<string, any> = { [choice]: increment(1) };
-    if (previous) {
-      // Moving a vote: the denominator doesn't change.
-      result[previous] = increment(-1);
-    } else {
-      result.totalVotes = increment(1);
-    }
-
-    tx.set(groupRef, { result }, { merge: true });
     txUpdateOrSet(tx, userRef, userSnap, { result: choice });
 
     return { changed: true, previous };
@@ -192,11 +179,6 @@ export const handlePredictTeamScore = async (params: ScorePredictParams) => {
       throw new Error("Score prediction requires numeric goal counts");
     }
 
-    const groupPredRef = doc(
-      clientDB,
-      `groups/${groupId}/seasons/${currentYear}/predictions`,
-      matchId,
-    );
     const userRef = doc(
       clientDB,
       `users/${userId}/groups/${groupId}/seasons/${currentYear}/matches`,
@@ -211,41 +193,6 @@ export const handlePredictTeamScore = async (params: ScorePredictParams) => {
 
       if (previous === score) return { success: true, changed: false, previous };
 
-      // Accumulate numeric deltas before converting to increment() sentinels.
-      // "2-1" -> "2-0" keeps the same home score, so homeGoals[2] must net to
-      // zero; assigning increment(1) then increment(-1) under the same key
-      // would just overwrite and wrongly decrement.
-      const homeDeltas: Record<string, number> = { [homeGoals]: 1 };
-      const awayDeltas: Record<string, number> = { [awayGoals]: 1 };
-      const scoreDeltas: Record<string, number> = { [score]: 1 };
-
-      if (previous) {
-        scoreDeltas[previous] = (scoreDeltas[previous] ?? 0) - 1;
-
-        // A malformed or legacy value must skip the goal decrements rather
-        // than write NaN into a counter — that would be unrecoverable.
-        const [prevHome, prevAway] = String(previous).split("-").map(Number);
-        if (Number.isFinite(prevHome) && Number.isFinite(prevAway)) {
-          homeDeltas[prevHome] = (homeDeltas[prevHome] ?? 0) - 1;
-          awayDeltas[prevAway] = (awayDeltas[prevAway] ?? 0) - 1;
-        }
-      }
-
-      const toIncrements = (deltas: Record<string, number>) =>
-        Object.entries(deltas).reduce<Record<string, any>>((acc, [k, v]) => {
-          if (v !== 0) acc[k] = increment(v);
-          return acc;
-        }, {});
-
-      const groupUpdate: Record<string, any> = {
-        scorePredictions: toIncrements(scoreDeltas),
-        homeGoals: toIncrements(homeDeltas),
-        awayGoals: toIncrements(awayDeltas),
-      };
-
-      if (!previous) groupUpdate.totalScoreVotes = increment(1);
-
-      tx.set(groupPredRef, groupUpdate, { merge: true });
       txUpdateOrSet(tx, userRef, userSnap, {
         ScorePrediction: score,
         predictionTimestamp: Date.now(),
@@ -280,11 +227,6 @@ export const handlePredictPreMatchMotm = async (params: {
   validateParams(params);
   const { matchId, playerId, groupId, userId, currentYear } = params;
 
-  const groupRef = doc(
-    clientDB,
-    `groups/${groupId}/seasons/${currentYear}/predictions`,
-    matchId,
-  );
   const userRef = doc(
     clientDB,
     `users/${userId}/groups/${groupId}/seasons/${currentYear}/matches`,
@@ -299,17 +241,6 @@ export const handlePredictPreMatchMotm = async (params: {
 
     if (previous === playerId) return { changed: false, previous };
 
-    const groupUpdate: Record<string, any> = {
-      preMatchMotm: { [playerId]: increment(1) },
-    };
-
-    if (previous) {
-      groupUpdate.preMatchMotm[previous] = increment(-1);
-    } else {
-      groupUpdate.preMatchMotmVotes = increment(1);
-    }
-
-    tx.set(groupRef, groupUpdate, { merge: true });
     txUpdateOrSet(tx, userRef, userSnap, { preMatchMotm: playerId });
 
     return { changed: true, previous };
@@ -333,38 +264,16 @@ export const handlePredictTeamSubmit = async (params: TeamSubmitParams) => {
     const { chosenTeam, formation, matchId, groupId, userId, currentYear } =
       params;
 
-    const predictionRef = doc(
-      clientDB,
-      `groups/${groupId}/seasons/${currentYear}/predictions`,
-      matchId,
-    );
-
-    const updates: any = {
-      totalTeamSubmits: increment(1),
-      formations: { [formation]: increment(1) },
-      positionConsensus: {},
-      totalPlayersSubmits: {},
-    };
-
-    Object.entries(chosenTeam).forEach(([slotId, playerId]) => {
-      if (!playerId) return;
-      if (!updates.positionConsensus[slotId])
-        updates.positionConsensus[slotId] = {};
-      updates.positionConsensus[slotId][playerId] = increment(1);
-      updates.totalPlayersSubmits[playerId] = increment(1);
-    });
-
     const userPath = `users/${userId}/groups/${groupId}/seasons/${currentYear}/matches`;
 
-    await Promise.all([
-      setDoc(predictionRef, updates, { merge: true }),
-      updateOrSet(userPath, matchId, {
-        chosenTeam,
-        formation,
-        teamSubmitted: true,
-        submittedAt: Date.now(),
-      }),
-    ]);
+    // The crowd XI is built from this doc server-side; see the note above
+    // handlePredictWinningTeam.
+    await updateOrSet(userPath, matchId, {
+      chosenTeam,
+      formation,
+      teamSubmitted: true,
+      submittedAt: Date.now(),
+    });
 
     trackEvent("submit_lineup", {
       match_id: matchId,

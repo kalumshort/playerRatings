@@ -196,6 +196,8 @@ async function applyXpDelta({
  * @param {number} args.matchesParticipated - Absolute match count.
  * @param {number} [args.predictionPoints] - Absolute prediction points.
  * @param {number} [args.predictionsResolved] - Matches that scored any points.
+ * @param {number} [args.resultsPredicted] - Finished matches where a winner was called.
+ * @param {number} [args.resultsCorrect] - Of those, how many were right.
  * @param {number} [args.currentStreak] - Consecutive club matches taken part in.
  * @param {number} [args.bestStreak] - Longest such run this season.
  * @param {number} [args.weekXp] - XP from club matches in the last seven days.
@@ -213,6 +215,8 @@ function writeSeasonRow({
   matchesParticipated,
   predictionPoints = 0,
   predictionsResolved = 0,
+  resultsPredicted = 0,
+  resultsCorrect = 0,
   currentStreak = 0,
   bestStreak = 0,
   weekXp = 0,
@@ -237,6 +241,8 @@ function writeSeasonRow({
       // right are ranked separately.
       predictionPoints,
       predictionsResolved,
+      resultsPredicted,
+      resultsCorrect,
       currentStreak,
       bestStreak,
       // The weekly board: XP from club matches in the last seven days,

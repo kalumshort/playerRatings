@@ -26,11 +26,14 @@ interface GroupHomeClientProps {
    * repeated on the client. Null when the club's competition has no table.
    */
   leagueSummary?: React.ReactNode;
+  /** Season Wrapped, server-rendered, from the final day until the new season. */
+  wrappedCard?: React.ReactNode;
 }
 
 export default function GroupHomeClient({
   groupId,
   leagueSummary,
+  wrappedCard,
 }: GroupHomeClientProps) {
   const loading = useSelector(selectFixturesLoading);
   // Bucket presence for THIS club+season, not the global `loaded` flag. That
@@ -47,6 +50,13 @@ export default function GroupHomeClient({
       <Box sx={{ mt: { xs: 0, md: 4 } }}>
         <Grid container spacing={3}>
           <Grid size={{ xs: 12, md: 8 }}>
+            {/* Server-rendered like the table summary, so it's in the HTML
+                without waiting on fixtures. */}
+            {wrappedCard && (
+              <Box sx={{ px: { xs: 2, md: 0 }, pt: { xs: 2, md: 0 }, mb: 3 }}>
+                {wrappedCard}
+              </Box>
+            )}
             <PageSkeleton rows={3} />
           </Grid>
           <Grid size={{ xs: 12, md: 4 }}>
@@ -103,6 +113,7 @@ export default function GroupHomeClient({
                 gap: 3,
               }}
             >
+              {wrappedCard}
               {/* What to do about the match above, right now. */}
               <MatchdayCard groupId={groupId} />
               <UpcomingFixturesCard count={3} />

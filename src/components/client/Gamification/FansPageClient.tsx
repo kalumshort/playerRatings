@@ -29,6 +29,7 @@ export default function FansPageClient({
   rank,
   predictionPoints,
   predictionsResolved,
+  myRows = null,
 }: {
   clubName: string;
   clubEntries: LeaderboardEntry[];
@@ -39,6 +40,8 @@ export default function FansPageClient({
   rank: { rank: number; total: number } | null;
   predictionPoints: number;
   predictionsResolved: number;
+  /** The fan's own row and rank on each board, for the pinned "You" row. */
+  myRows?: Record<"xp" | "weekXp" | "predictionPoints", LeaderboardEntry> | null;
 }) {
   const theme = useTheme() as any;
   // Open on this week's board when anyone is on it: it's the one a fan who
@@ -124,6 +127,8 @@ export default function FansPageClient({
             entries={weeklyEntries}
             currentUid={currentUid}
             metric="weekXp"
+            me={myRows?.weekXp}
+            unrankedMessage="You haven't taken part this week. The next match puts you on the board."
             title="Most involved this week"
             emptyMessage={`No ${clubName} fan has taken part in the last seven days. Play the next match and you're top.`}
           />
@@ -133,6 +138,7 @@ export default function FansPageClient({
           <Leaderboard
             entries={clubEntries}
             currentUid={currentUid}
+            me={myRows?.xp}
             title="Most involved fans"
             emptyMessage={`No ${clubName} fan has taken part yet this season. Be the first.`}
           />
@@ -191,6 +197,8 @@ export default function FansPageClient({
               entries={predictorEntries}
               currentUid={currentUid}
               metric="predictionPoints"
+              me={myRows?.predictionPoints}
+              unrankedMessage="No points yet. Call the next result and you're on the board after full time."
               title="Sharpest predictors"
               emptyMessage={`No ${clubName} prediction has been scored yet. Points land after full time.`}
             />

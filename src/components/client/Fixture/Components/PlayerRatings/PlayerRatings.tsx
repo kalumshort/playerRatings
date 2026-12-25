@@ -18,6 +18,7 @@ import { setDocument } from "@/lib/firebase/utils";
 import { isFinished, isLive } from "@/lib/utils/football-logic";
 import { AsyncButton } from "@/components/ui/AsyncButton";
 import useAsyncAction from "@/Hooks/useAsyncAction";
+import { ratingProgress, remainingLabel } from "@/lib/ratings/progress";
 
 export default function PlayerRatings({
   fixture,
@@ -73,6 +74,32 @@ export default function PlayerRatings({
     [userId, groupId, currentYear, matchId],
   );
 
+  // 1c. SKIPS
+  // "Didn't see enough of them": parked on the fan's own match doc as
+  // skipped.{id}. Held locally too, so the card flips without waiting for the
+  // listener round-trip. A skip adds nothing to any average.
+  const [localSkips, setLocalSkips] = useState<Record<string, boolean>>({});
+  const skipped = useMemo(
+    () => ({ ...(usersMatchData?.skipped ?? {}), ...localSkips }),
+    [usersMatchData?.skipped, localSkips],
+  );
+
+  const handleToggleSkip = useCallback(
+    (playerId: string, skip: boolean) => {
+      setLocalSkips((prev) => ({ ...prev, [playerId]: skip }));
+      if (!userId) return;
+      setDocument(
+        `users/${userId}/groups/${groupId}/seasons/${currentYear}/matches`,
+        matchId,
+        { skipped: { [playerId]: skip } },
+      ).catch((err) => {
+        console.warn("[PlayerRatings] Could not save skip:", err);
+        setLocalSkips((prev) => ({ ...prev, [playerId]: !skip }));
+      });
+    },
+    [userId, groupId, currentYear, matchId],
+  );
+
   // 2. PLAYER LOGIC (Consolidated)
   // Extracts starters, subs who actually played, and the coach
   const { combinedPlayers, lineupExists } = useMemo(() => {
@@ -106,13 +133,18 @@ export default function PlayerRatings({
   }, [fixture?.lineups, fixture?.events, groupData?.groupClubId]);
 
   // 3. VOTING PROGRESS
-  const unratedCount = useMemo(() => {
-    const ratedIds = Object.keys(usersMatchData?.players || {});
-    return combinedPlayers.filter((p) => !ratedIds.includes(String(p.id)))
-      .length;
-  }, [combinedPlayers, usersMatchData]);
+  // Rated or skipped both count as done; at least one real rating is needed.
+  const progress = useMemo(
+    () =>
+      ratingProgress(
+        combinedPlayers.map((p) => p.id),
+        usersMatchData?.players,
+        skipped,
+      ),
+    [combinedPlayers, usersMatchData?.players, skipped],
+  );
 
-  const isSubmittable = unratedCount === 0;
+  const isSubmittable = progress.canSubmit;
 
   // 4. SUBMISSION HANDLER
   // Closing the dialog is an onSuccess concern — on failure it must stay open
@@ -201,9 +233,19 @@ export default function PlayerRatings({
         userId={userId}
         setStoredMotmId={handleSelectMotm}
         storedMotmId={storedMotmId}
+        skipped={skipped}
+        onToggleSkip={handleToggleSkip}
       />
 
       <Box sx={{ mt: 4, textAlign: "center" }}>
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{ mb: 2, maxWidth: 420, mx: "auto" }}
+        >
+          Each rating counts as soon as you submit it. Skip anyone you
+          didn&apos;t see enough of.
+        </Typography>
         <AsyncButton
           variant="contained"
           size="large"
@@ -220,9 +262,14 @@ export default function PlayerRatings({
         </AsyncButton>
 
         <Stack spacing={1} sx={{ mt: 2 }}>
-          {unratedCount > 0 && (
+          {progress.remaining > 0 && (
             <Typography variant="caption" color="error" fontWeight={800}>
-              • {unratedCount} players remaining
+              • {remainingLabel(progress.remaining)} to rate or skip
+            </Typography>
+          )}
+          {progress.remaining === 0 && progress.rated === 0 && (
+            <Typography variant="caption" color="error" fontWeight={800}>
+              • Rate at least one player to submit
             </Typography>
           )}
           {!storedMotmId && (

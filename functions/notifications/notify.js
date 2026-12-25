@@ -388,10 +388,26 @@ async function processResult(db, fixtureRef, season, nowSeconds, logger) {
   }
 }
 
+/**
+ * Sends one message to the given fans' devices.
+ * @param {object} db - Firestore.
+ * @param {string[]} uids - Recipients, already filtered by optedIn.
+ * @param {object} message - {title, body, link, tag}.
+ * @param {object} logger - Functions logger.
+ * @return {Promise<number>} Notifications sent.
+ */
+async function sendTo(db, uids, message, logger) {
+  const tokens = await tokensFor(db, uids);
+  if (tokens.length === 0) return 0;
+  return (await send(tokens, message, logger)).sent;
+}
+
 module.exports = {
   processMatchMilestones,
   processClosingSoon,
   processResult,
+  sendTo,
+  memberUidsFor: memberUids,
   // Exported for tests.
   claim,
   hubsForFixture,

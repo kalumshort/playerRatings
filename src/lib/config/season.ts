@@ -1,8 +1,11 @@
-// Single source of truth for the season the app reads by default.
+// The season the web app reads by default. Build-time, because client
+// components need it synchronously.
 //
-// NOTE: functions/helperFunctions.js keeps its own SEASON constant — `src/` and
-// `functions/` are separate packages (ESM vs CJS) and cannot import each other.
-// Update both at rollover.
+// Don't edit by hand at rollover: run
+//   node functions/scripts/seasonRollover.js --to=YYYY [--apply]
+// which checks the feed, writes config/season (what the scheduled functions
+// read) and rewrites this and the functions' fallback SEASON together.
+// npm run test:integrity fails if the two constants disagree.
 export const CURRENT_SEASON = "2026";
 
 // Seasons with data in Firestore, newest first. Add the new year here at rollover.

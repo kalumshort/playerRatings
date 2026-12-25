@@ -24,6 +24,9 @@ export interface LeaderboardEntry {
   /** The separate accuracy ladder. Never summed into `xp`. */
   predictionPoints: number;
   predictionsResolved: number;
+  /** Finished matches where a winner was called, and how many were right. */
+  resultsPredicted: number;
+  resultsCorrect: number;
   /** XP from club matches in the last seven days, rebuilt nightly. */
   weekXp: number;
   weekMatches: number;
@@ -61,6 +64,8 @@ const toEntry = (doc: FirebaseFirestore.QueryDocumentSnapshot, i: number) => {
     matchesParticipated: Number(data.matchesParticipated) || 0,
     predictionPoints: Number(data.predictionPoints) || 0,
     predictionsResolved: Number(data.predictionsResolved) || 0,
+    resultsPredicted: Number(data.resultsPredicted) || 0,
+    resultsCorrect: Number(data.resultsCorrect) || 0,
     weekXp: Number(data.weekXp) || 0,
     weekMatches: Number(data.weekMatches) || 0,
     rank: i + 1,
@@ -275,6 +280,56 @@ export const getClubFanCount = cache(
     } catch (error) {
       console.error("❌ Fan count read failed:", error);
       return 0;
+    }
+  },
+);
+
+/**
+ * A fan's own row on each of their club's three boards, with their rank on
+ * each, so the board can pin a "You" row when they're outside the top 50.
+ *
+ * One doc read plus a count per board they're on. Each count needs an
+ * ascending (season, groupId, metric) index, like getUserRank's.
+ */
+export const getUserBoardRows = cache(
+  async (
+    uid: string,
+    groupId: string,
+    season: string = CURRENT_SEASON,
+  ): Promise<Record<"xp" | "weekXp" | "predictionPoints", LeaderboardEntry> | null> => {
+    if (!uid || !groupId) return null;
+    try {
+      const snap = await adminDb
+        .collection("userSeasonProgress")
+        .doc(`${season}_${groupId}_${uid}`)
+        .get();
+      if (!snap.exists) return null;
+
+      const base = toEntry(snap as FirebaseFirestore.QueryDocumentSnapshot, 0);
+      const boards = ["xp", "weekXp", "predictionPoints"] as const;
+
+      const ranks = await Promise.all(
+        boards.map(async (metric) => {
+          const value = base[metric];
+          if (value <= 0) return 0;
+          const ahead = await adminDb
+            .collection("userSeasonProgress")
+            .where("season", "==", season)
+            .where("groupId", "==", String(groupId))
+            .where(metric, ">", value)
+            .count()
+            .get();
+          return ahead.data().count + 1;
+        }),
+      );
+
+      return Object.fromEntries(
+        boards.map((metric, i) => [metric, { ...base, rank: ranks[i] }]),
+      ) as Record<(typeof boards)[number], LeaderboardEntry>;
+    } catch (error) {
+      // A missing index lands here; the board just goes without the pinned row.
+      console.error("❌ Board rows read failed:", error);
+      return null;
     }
   },
 );

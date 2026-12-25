@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Box, Divider, Paper, Skeleton, Stack, Typography } from "@mui/material";
+import { Box, Button, Divider, Paper, Skeleton, Stack, Typography } from "@mui/material";
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import { SportsSoccerRounded } from "@mui/icons-material";
 import { doc, getDoc } from "firebase/firestore";
 import { motion, useReducedMotion } from "framer-motion";
@@ -43,6 +45,7 @@ export default function FullTimeStory({
 }: FullTimeStoryProps) {
   const reduce = useReducedMotion();
   const { user } = useAuth();
+  const { clubSlug } = useParams<{ clubSlug?: string }>() ?? {};
   const matchId = String(fixture?.fixture?.id ?? "");
   const clubId = groupData?.groupClubId;
 
@@ -169,7 +172,20 @@ export default function FullTimeStory({
           </Typography>
           <Typography variant="caption" color="text.secondary" align="center">
             Nobody rated a player or tapped the vibe check during this match.
+            Next time it can be yours: get a reminder before predictions close
+            and when ratings open.
           </Typography>
+          {clubSlug && (
+            <Button
+              component={Link}
+              href={`/${clubSlug}/schedule`}
+              variant="outlined"
+              size="small"
+              sx={{ mt: 1, textTransform: "none", fontWeight: 800 }}
+            >
+              Add the fixtures to your calendar
+            </Button>
+          )}
         </Stack>
       </Paper>
     );

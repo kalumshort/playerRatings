@@ -13,7 +13,6 @@ const {
   Timestamp,
 } = require("firebase-admin/firestore");
 const {
-  SEASON,
   LEAGUE_ID,
   INVITABLE_ROLES,
   fetchAllMatchData,
@@ -22,6 +21,8 @@ const {
   queueOldMembershipCleanup,
 } = require("./helperFunctions");
 const { runUpdateJob } = require("./updateJob");
+const { currentSeason } = require("./seasonConfig");
+const { processWrappedLaunch } = require("./notifications/wrapped");
 const {
   TRACKED_LEAGUES,
   resolveLeagueTargets,
@@ -34,6 +35,7 @@ const { onCall, HttpsError } = require("firebase-functions/https");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { computeMatchXp } = require("./gamification/computeMatchXp");
 const { applyXpDelta } = require("./gamification/progressStore");
+const { applyPredictionDelta } = require("./gamification/predictionStore");
 const { runGamificationReconcile } = require("./gamification/reconcileJob");
 const {
   processMatchMilestones,
@@ -188,7 +190,8 @@ exports.updateFixtures = onSchedule(
   },
   async (event) => {
     try {
-      await runUpdateJob({ db, season: SEASON, leagueId: LEAGUE_ID, logger });
+      const season = await currentSeason(db, { logger });
+      await runUpdateJob({ db, season, leagueId: LEAGUE_ID, logger });
     } catch (error) {
       // Rethrow: swallowing here makes a total failure look like a successful run.
       logger.error("Critical error in daily update:", error.message, error);
@@ -213,12 +216,27 @@ exports.onUserMatchWrite = onDocumentWritten(
     timeoutSeconds: 60,
   },
   async (event) => {
-    const { uid, groupId, season } = event.params;
+    const { uid, groupId, season, matchId } = event.params;
+    const before = event.data?.before?.data() ?? null;
+    const after = event.data?.after?.data() ?? null;
+
+    // The crowd's predictions, from this fan's own doc. Its own try: a failed
+    // XP award must not cost the vote its place in the totals, or the reverse.
+    // Never rethrown, for the same reason as below; the nightly reconcile
+    // rebuilds recent finished matches from source.
+    try {
+      await applyPredictionDelta({ db, uid, groupId, season, matchId, before, after });
+    } catch (error) {
+      logger.error("[predictions] aggregate update failed", {
+        uid,
+        groupId,
+        season,
+        matchId,
+        error: error.message,
+      });
+    }
 
     try {
-      const before = event.data?.before?.data() ?? null;
-      const after = event.data?.after?.data() ?? null;
-
       // The delta between two runs of a pure function. Deleting the doc
       // (after === null) correctly withdraws the XP it had earned.
       const xpBefore = computeMatchXp(before).xp;
@@ -265,7 +283,7 @@ exports.reconcileGamification = onSchedule(
     try {
       const summary = await runGamificationReconcile({
         db,
-        season: SEASON,
+        season: await currentSeason(db, { logger }),
         logger,
       });
       logger.info("[gamification] reconcile complete", summary);
@@ -286,6 +304,7 @@ exports.scheduledLiveMatchUpdate = onSchedule(
   async (event) => {
     try {
       const now = Math.floor(Date.now() / 1000); // Current Unix Timestamp
+      const season = await currentSeason(db, { logger });
 
       // 1. DEFINE THE "HOT ZONE"
       // We look back 4 hours (active games/just finished) and ahead 1 hour (lineups)
@@ -298,7 +317,7 @@ exports.scheduledLiveMatchUpdate = onSchedule(
       // 2. QUERY FIRESTORE
       // Find matches scheduled in this window
       const snapshot = await db
-        .collection(`fixtures/${SEASON}/fixtures`)
+        .collection(`fixtures/${season}/fixtures`)
         .where("timestamp", ">=", minTime)
         .where("timestamp", "<=", maxTime)
         .get();
@@ -425,7 +444,7 @@ exports.scheduledLiveMatchUpdate = onSchedule(
           .map((id) =>
             processMatchMilestones(
               db,
-              db.collection(`fixtures/${SEASON}/fixtures`).doc(String(id)),
+              db.collection(`fixtures/${season}/fixtures`).doc(String(id)),
               logger,
             ),
           ),
@@ -456,8 +475,9 @@ exports.scheduledClosingSoonPush = onSchedule(
   },
   async () => {
     const now = Math.floor(Date.now() / 1000);
+    const season = await currentSeason(db, { logger });
     const snapshot = await db
-      .collection(`fixtures/${SEASON}/fixtures`)
+      .collection(`fixtures/${season}/fixtures`)
       .where("timestamp", ">=", now + CLOSING_SOON_MIN_SECONDS)
       .where("timestamp", "<=", now + CLOSING_SOON_MAX_SECONDS)
       .get();
@@ -469,7 +489,7 @@ exports.scheduledClosingSoonPush = onSchedule(
 
     await Promise.all(
       due.map((doc) =>
-        processClosingSoon(db, doc.ref, String(SEASON), now, logger),
+        processClosingSoon(db, doc.ref, String(season), now, logger),
       ),
     );
     logger.info(`Closing-soon check ran for ${due.length} fixture(s).`);
@@ -489,8 +509,9 @@ exports.scheduledResultPush = onSchedule(
   },
   async () => {
     const now = Math.floor(Date.now() / 1000);
+    const season = await currentSeason(db, { logger });
     const snapshot = await db
-      .collection(`fixtures/${SEASON}/fixtures`)
+      .collection(`fixtures/${season}/fixtures`)
       .where("timestamp", ">=", now - RESULT_WINDOW_MAX_SECONDS)
       .where("timestamp", "<=", now - RESULT_WINDOW_MIN_SECONDS)
       .get();
@@ -501,9 +522,26 @@ exports.scheduledResultPush = onSchedule(
     if (due.length === 0) return;
 
     for (const doc of due) {
-      await processResult(db, doc.ref, String(SEASON), now, logger);
+      await processResult(db, doc.ref, String(season), now, logger);
     }
     logger.info(`Result push ran for ${due.length} fixture(s).`);
+  },
+);
+
+/**
+ * The Season Wrapped launch push, once a season. Runs each evening; it sends
+ * only within 48 hours of config/season.wrappedOpensAt and claims the send
+ * on that doc, so every other evening of the year it's one read.
+ */
+exports.scheduledWrappedPush = onSchedule(
+  {
+    schedule: "every day 19:00",
+    timeZone: "Europe/London",
+    timeoutSeconds: 300,
+    memory: "256MiB",
+  },
+  async () => {
+    await processWrappedLaunch(db, Date.now(), logger);
   },
 );
 
@@ -593,7 +631,8 @@ exports.refreshStandings = onSchedule(
   },
   async () => {
     try {
-      const targets = await standingsRefreshTargets(SEASON);
+      const season = await currentSeason(db, { logger });
+      const targets = await standingsRefreshTargets(season);
 
       if (targets.length === 0) {
         logger.info("Standings: nothing dirty or stale, no API calls made.");
@@ -602,13 +641,13 @@ exports.refreshStandings = onSchedule(
 
       const summary = await syncStandings({
         db,
-        season: SEASON,
+        season,
         leagueIds: targets.map((competition) => competition.id),
       });
 
       logger.info(
         `Standings: ${summary.leaguesWritten}/${summary.leaguesRequested} tables ` +
-          `refreshed for season ${SEASON}.`,
+          `refreshed for season ${season}.`,
         { targets: targets.map((c) => c.id), failures: summary.failures },
       );
 
@@ -654,7 +693,8 @@ exports.ingestCupData = onSchedule(
   },
   async () => {
     try {
-      const ingest = await ingestCompetitionFixtures({ db, season: SEASON });
+      const season = await currentSeason(db, { logger });
+      const ingest = await ingestCompetitionFixtures({ db, season });
 
       logger.info(
         `Cup fixtures: ${ingest.fixturesWritten} written across ` +
@@ -662,7 +702,7 @@ exports.ingestCupData = onSchedule(
         { results: ingest.results, failures: ingest.failures },
       );
 
-      const brackets = await syncBrackets({ db, season: SEASON });
+      const brackets = await syncBrackets({ db, season });
 
       logger.info(
         `Brackets: rebuilt ${brackets.results.length} of ` +
@@ -721,7 +761,7 @@ exports.syncLeagueCatalogue = onCall(
 
     const season = request.data?.season
       ? String(request.data.season)
-      : String(SEASON);
+      : String(await currentSeason(db, { logger }));
 
     // Allowlisted against TRACKED_LEAGUES inside syncLeagueTeams, so a
     // caller-supplied id can never reach the API or a Firestore path.

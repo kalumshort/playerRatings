@@ -79,6 +79,15 @@ jobs:
       - name: Matchday card and share links
         run: npm run test:loops
 
+      - name: Season config and Wrapped date
+        run: npm run test:integrity
+
+      - name: Server-side prediction totals
+        run: node functions/test/predictionAggregate.test.js
+
+      - name: Rating skips, crowd lines, pinned row
+        run: npm run test:polish
+
       # Functions lint is deliberately not here: it needs functions/ installed
       # for eslint-config-google, and `firebase deploy` already blocks on it
       # via the predeploy hook. A step that cannot fail the build is noise.

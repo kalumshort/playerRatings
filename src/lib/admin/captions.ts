@@ -58,3 +58,22 @@ export function managerCaption({
 }): string {
   return `${sentence}\n\nRate the manager after every match: ${BASE}/${clubSlug}/manager`;
 }
+
+export function wrappedCaption({
+  clubName,
+  clubSlug,
+  seasonLabel,
+  playerOfSeason,
+}: {
+  clubName: string;
+  clubSlug: string;
+  /** "2026/27". */
+  seasonLabel: string;
+  playerOfSeason?: { name: string; average: number; votes: number } | null;
+}): string {
+  const url = `${BASE}/${clubSlug}/wrapped`;
+  const lead = playerOfSeason
+    ? `${clubName} fans' Player of the Season ${seasonLabel}: ${playerOfSeason.name}, rated ${playerOfSeason.average.toFixed(1)} across ${playerOfSeason.votes} votes.`
+    : `${clubName} fans' ${seasonLabel} season, in numbers.`;
+  return `${lead}\n\nSee the full Wrapped, and your own season: ${url}`;
+}

@@ -115,17 +115,6 @@ service cloud.firestore {
         );
     }
 
-    // Every top-level field the client is allowed to touch on a predictions doc.
-    // Values are increments inside nested maps, which rules cannot validate in
-    // depth — this bounds WHICH keys change, not by how much.
-    function predictionKeys() {
-      return [
-        'formations', 'positionConsensus', 'totalTeamSubmits', 'totalPlayersSubmits',
-        'result', 'preMatchMotm', 'preMatchMotmVotes',
-        'scorePredictions', 'homeGoals', 'awayGoals', 'totalScoreVotes'
-      ];
-    }
-
     // Restrict a write to an allow-list of keys on both create and update.
     function touchesOnly(allowed) {
       return request.resource != null && (
@@ -188,11 +177,14 @@ service cloud.firestore {
         }
 
         // 4. PREDICTIONS
-        // The key allow-list applies to create as well as update, so being
-        // first to write a match's doc grants no extra freedom.
+        // Server-computed. The onUserMatchWrite trigger builds these totals
+        // from each fan's own match doc (one doc per fan per match, so one vote
+        // each) and the nightly reconcile repairs recent matches. Clients used
+        // to write increments here, which rules can't inspect, so any member
+        // could forge the crowd numbers the share cards quote.
         match /predictions/{matchId} {
           allow read: if canReadGroup(groupId);
-          allow create, update: if canWriteGroup(groupId) && touchesOnly(predictionKeys());
+          allow write: if false;
         }
 
         // Live stats and moods: low-value counters, but still no deletes.

@@ -14,7 +14,9 @@
     "test:activation": "node --experimental-strip-types --no-warnings test/activation.test.mjs",
     "test:calendar": "node --experimental-strip-types --no-warnings test/calendar.test.mjs",
     "test:seo": "node --experimental-strip-types --no-warnings test/seo.test.mjs",
-    "test:loops": "node --experimental-strip-types --no-warnings test/loops.test.mjs"
+    "test:loops": "node --experimental-strip-types --no-warnings test/loops.test.mjs",
+    "test:integrity": "node --experimental-strip-types --no-warnings test/integrity.test.mjs",
+    "test:polish": "node --experimental-strip-types --no-warnings test/polish.test.mjs"
   },
   "keywords": [],
   "author": "",

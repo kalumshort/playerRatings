@@ -9,6 +9,7 @@ import {
   normaliseClubDirectory,
 } from "@/lib/clubDirectory";
 import { CURRENT_SEASON } from "@/lib/config/season";
+import { WRAPPED_OPENS_AT, resolveWrappedOpensAt } from "@/lib/config/wrapped";
 import {
   EMPTY_SHOWCASE,
   FEATURE_CLUBS,
@@ -1324,4 +1325,28 @@ export const getUserSeasonMatchDocsServer = cache(
     }
     return out;
   },
+);
+
+/**
+ * The live season settings from `config/season`: today, just when Season
+ * Wrapped opens. Written by scripts/season-rollover.mjs (or by hand in the
+ * console to move the date). Cached for ten minutes; a missing doc or a bad
+ * value falls back to the constant in src/lib/config/wrapped.ts.
+ */
+export const getSeasonConfigServer = cache(() =>
+  unstable_cache(
+    async () => {
+      try {
+        const snap = await adminDb.doc("config/season").get();
+        return { wrappedOpensAt: resolveWrappedOpensAt(snap.data()?.wrappedOpensAt) };
+      } catch (error) {
+        console.error("❌ Season config read failed:", error);
+        return { wrappedOpensAt: resolveWrappedOpensAt(null) };
+      }
+    },
+    // The fallback is in the key, so changing the constant takes effect at
+    // once instead of after a stale cached copy expires.
+    ["season-config", WRAPPED_OPENS_AT],
+    { revalidate: 600 },
+  )(),
 );

@@ -20,11 +20,15 @@ import {
 import { useSelector } from "react-redux";
 import { RootState } from "@/lib/redux/store";
 import { basedOnFans, hasEnoughVotes } from "@/lib/utils/socialProof";
+import { COME_BACK_LINE, scoreCrowdLine } from "@/lib/predictions/crowd";
+import { isFinished, isLive } from "@/lib/utils/football-logic";
 
 interface ScoreResultsProps {
   fixture: any;
   storedUsersPredictedScore?: string;
   groupId: string;
+  /** False for a guest's pick held on the device: not in the totals yet. */
+  isCounted?: boolean;
   /** Rendered under the breakdown button: the guest's "Lock it in" prompt. */
   children?: ReactNode;
 }
@@ -33,6 +37,7 @@ export default function ScorePredictionResults({
   fixture,
   storedUsersPredictedScore,
   groupId,
+  isCounted = true,
   children,
 }: ScoreResultsProps) {
   const theme = useTheme() as any;
@@ -68,6 +73,12 @@ export default function ScorePredictionResults({
   // fans to be first rather than presenting a lone pick as the crowd's view.
   const hasData = hasEnoughVotes(totalVotes) && scoreData.length > 0;
   const consensusScore = hasData ? scoreData[0]?.score : "-";
+
+  const crowdLine = scoreCrowdLine(
+    isCounted ? storedUsersPredictedScore : null,
+    matchPredictions?.scorePredictions,
+  );
+  const isPreMatch = !isFinished(fixture) && !isLive(fixture);
 
   return (
     <>
@@ -138,8 +149,25 @@ export default function ScorePredictionResults({
             border: `1px solid ${theme.palette.divider}`,
           }}
         >
-          {hasData ? "VIEW BREAKDOWN" : "AWAITING VOTES"}
+          {hasData ? "View breakdown" : "Awaiting votes"}
         </Button>
+
+        {crowdLine && (
+          <Typography
+            variant="caption"
+            sx={{ mt: 1, color: "text.primary", fontWeight: 700, fontSize: "0.7rem", textAlign: "center" }}
+          >
+            {crowdLine}
+          </Typography>
+        )}
+        {storedUsersPredictedScore && isCounted && isPreMatch && (
+          <Typography
+            variant="caption"
+            sx={{ color: "text.secondary", fontSize: "0.65rem", textAlign: "center" }}
+          >
+            {COME_BACK_LINE}
+          </Typography>
+        )}
 
         <Typography
           variant="caption"

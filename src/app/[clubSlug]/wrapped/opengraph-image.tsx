@@ -1,6 +1,7 @@
 import {
   getGroupBySlugServer,
   getManagerSeasonsServer,
+  getSeasonConfigServer,
   getSeasonPlayerRatingsServer,
   getSeasonSquadServer,
 } from "@/lib/firebase/firebase-admin-queries";
@@ -22,14 +23,15 @@ async function buildCard(clubSlug: string): Promise<OgCard | null> {
   if (!group) return null;
   const clubName = group.name || group.groupName || "";
   const label = formatSeason(WRAPPED_SEASON);
+  const open = isWrappedOpen((await getSeasonConfigServer()).wrappedOpensAt);
   const base: OgCard = {
     eyebrow: `SEASON WRAPPED ${label}`,
     headline: `${clubName} fans' season`,
-    accent: isWrappedOpen() ? "Player of the Season, and yours" : "Opens on the final day",
+    accent: open ? "Player of the Season, and yours" : "Opens on the final day",
     bars: [],
     footer: "11votes.com",
   };
-  if (!isWrappedOpen() || group.isPublic !== true) return base;
+  if (!open || group.isPublic !== true) return base;
 
   const clubId = String(group.groupClubId ?? group.id);
   const [squad, ratings, managers, fans] = await Promise.all([

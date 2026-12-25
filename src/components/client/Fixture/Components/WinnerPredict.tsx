@@ -25,6 +25,7 @@ import useGuestPick from "@/Hooks/useGuestPick";
 import LockInPickDialog from "@/components/client/Auth/LockInPickDialog";
 import { describePendingPicks } from "@/lib/guest/pendingPicks";
 import { basedOnFans, hasEnoughVotes } from "@/lib/utils/socialProof";
+import { COME_BACK_LINE, winnerCrowdLine } from "@/lib/predictions/crowd";
 
 interface WinnerPredictProps {
   fixture: any;
@@ -99,6 +100,11 @@ export default function WinnerPredict({
       toastId: `winner-${matchId}`,
     },
   );
+
+  // You vs the crowd, once the pick is really in (not a guest's pending one).
+  const crowdLine = userChoice
+    ? winnerCrowdLine(userChoice, matchPredictions?.result, (side) => fixture.teams[side]?.name ?? side)
+    : null;
 
   // Percentages from a handful of votes mislead ("100% back a win"), so the
   // split only shows once enough fans have called it.
@@ -388,6 +394,22 @@ export default function WinnerPredict({
                     Sign in to vote.
                   </Typography>
                 )
+              )}
+              {crowdLine && (
+                <Typography
+                  variant="caption"
+                  sx={{ color: "text.primary", fontWeight: 700, fontSize: "0.7rem" }}
+                >
+                  {crowdLine}
+                </Typography>
+              )}
+              {userChoice && isPreMatch && (
+                <Typography
+                  variant="caption"
+                  sx={{ color: "text.secondary", fontSize: "0.65rem" }}
+                >
+                  {COME_BACK_LINE}
+                </Typography>
               )}
               <Typography
                 variant="caption"

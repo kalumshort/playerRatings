@@ -18,6 +18,7 @@ import { PlayerRatingCard } from "./PlayerRatingCard";
 import { selectMatchRatingsById } from "@/lib/redux/selectors/ratingsSelectors";
 import { RootState } from "@/lib/redux/store";
 import { useSelector } from "react-redux";
+import { doneMap, isSkipped, type SkipMap } from "@/lib/ratings/progress";
 
 // Stable empty reference for fixtures with no events yet.
 const EMPTY_EVENTS: any[] = [];
@@ -33,6 +34,10 @@ interface CardStackProps {
   /** Not a raw setState — the owner also persists the pick to Firestore. */
   setStoredMotmId: (playerId: string | null) => void;
   storedMotmId: string | null;
+  /** Players the fan chose not to rate. */
+  skipped?: SkipMap;
+  /** Stable: useCallback'd by the owner, which also persists it. */
+  onToggleSkip: (playerId: string, skip: boolean) => void;
 }
 
 export default function PlayerRatingsCardStack({
@@ -45,6 +50,8 @@ export default function PlayerRatingsCardStack({
   storedUsersMatchMOTM,
   setStoredMotmId,
   storedMotmId,
+  skipped,
+  onToggleSkip,
 }: CardStackProps) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -62,6 +69,12 @@ export default function PlayerRatingsCardStack({
   );
 
   const matchId = String(fixture.id);
+
+  // Rated or skipped: what the thumbnail rail ticks off and the deck resumes past.
+  const done = useMemo(
+    () => doneMap(usersMatchPlayerRatings, skipped),
+    [usersMatchPlayerRatings, skipped],
+  );
   // Stable reference when the fixture has no events yet, so the memoized cards
   // don't see a fresh [] on every render.
   const events = fixture?.events ?? EMPTY_EVENTS;
@@ -111,16 +124,13 @@ export default function PlayerRatingsCardStack({
   const hasSeededRef = useRef(false);
   useEffect(() => {
     if (hasSeededRef.current || !players.length) return;
-    if (!usersMatchPlayerRatings) return;
-    if (!Object.keys(usersMatchPlayerRatings).length) return;
+    if (!Object.keys(done).length) return;
 
     hasSeededRef.current = true;
 
-    const first = players.findIndex(
-      (p: any) => usersMatchPlayerRatings[p.id] === undefined,
-    );
+    const first = players.findIndex((p: any) => done[p.id] === undefined);
     if (first > 0) handleCarouselSelect(first);
-  }, [players, usersMatchPlayerRatings, handleCarouselSelect]);
+  }, [players, done, handleCarouselSelect]);
 
   if (!players.length) return null;
 
@@ -141,7 +151,7 @@ export default function PlayerRatingsCardStack({
       {/* THUMBNAIL NAVIGATOR */}
       <PlayerImageCarousel
         combinedPlayers={players}
-        usersMatchPlayerRatings={usersMatchPlayerRatings}
+        usersMatchPlayerRatings={done}
         currentIndex={currentIndex}
         isMobile={isMobile}
         storedUsersMatchMOTM={storedUsersMatchMOTM}
@@ -193,6 +203,8 @@ export default function PlayerRatingsCardStack({
                 currentYear={currentYear}
                 setStoredMotmId={setStoredMotmId}
                 storedMotmId={storedMotmId}
+                isSkipped={isSkipped(skipped, p.id)}
+                onToggleSkip={onToggleSkip}
               />
             </SwiperSlide>
           ))}

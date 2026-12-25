@@ -11,6 +11,7 @@ import {
   getClubLeaderboard,
   getPredictorLeaderboard,
   getWeeklyLeaderboard,
+  getUserBoardRows,
   getUserProgress,
   getUserRank,
 } from "@/lib/gamification/progressQueries";
@@ -91,9 +92,10 @@ export default async function FansPage({ params, searchParams }: PageProps) {
   const progress = userId
     ? await getUserProgress(userId, group.id, season)
     : null;
-  const rank = progress
-    ? await getUserRank(group.id, progress.seasonXp, season)
-    : null;
+  const [rank, myRows] = await Promise.all([
+    progress ? getUserRank(group.id, progress.seasonXp, season) : null,
+    userId ? getUserBoardRows(userId, group.id, season) : null,
+  ]);
 
   return (
     <>
@@ -128,6 +130,7 @@ export default async function FansPage({ params, searchParams }: PageProps) {
           rank={rank}
           predictionPoints={progress?.predictionPoints ?? 0}
           predictionsResolved={progress?.predictionsResolved ?? 0}
+          myRows={myRows}
         />
       </Container>
     </>

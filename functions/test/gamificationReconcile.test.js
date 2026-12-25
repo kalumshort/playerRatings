@@ -22,6 +22,10 @@ const db = getFirestore();
 
 const { runGamificationReconcile } = require("../gamification/reconcileJob");
 const { applyXpDelta } = require("../gamification/progressStore");
+const {
+  applyPredictionDelta,
+  SERVER_AGGREGATE_SINCE,
+} = require("../gamification/predictionStore");
 const { XP, PREDICTION } = require("../gamification/xpConfig");
 
 const SEASON = "2026";
@@ -481,6 +485,78 @@ async function row() {
     assert.equal(d.currentStreak, 0);
     assert.equal(d.bestStreak, 0);
     await clearStreakFixtures();
+  });
+
+  // --- Server-side prediction totals -----------------------------------
+  console.log("\nPrediction totals\n");
+
+  const predRef = (matchId) =>
+    db.doc(`groups/${GROUP}/seasons/${SEASON}/predictions/${matchId}`);
+
+  await it("the trigger counts a member's pick and moves it on a change", async () => {
+    await resetDb();
+    await db.collection("groupUsers").doc(GROUP).collection("members").doc(UID).set({ uid: UID });
+    const args = { db, uid: UID, groupId: GROUP, season: SEASON, matchId: "p1" };
+
+    await applyPredictionDelta({ ...args, before: null, after: { result: "home" } });
+    await applyPredictionDelta({ ...args, before: { result: "home" }, after: { result: "draw" } });
+
+    const r = (await predRef("p1").get()).data().result;
+    assert.deepEqual({ home: r.home, draw: r.draw, totalVotes: r.totalVotes }, { home: 0, draw: 1, totalVotes: 1 });
+    await predRef("p1").delete();
+  });
+
+  await it("the trigger ignores a doc written under a group the fan isn't in", async () => {
+    await resetDb();
+    const out = await applyPredictionDelta({
+      db, uid: UID, groupId: GROUP, season: SEASON, matchId: "p2",
+      before: null, after: { result: "away" },
+    });
+    assert.equal(out.reason, "not-member");
+    assert.equal((await predRef("p2").get()).exists, false);
+  });
+
+  await it("the trigger does no reads for a write that changes no prediction", async () => {
+    // No membership seeded: if it read, it would report not-member.
+    const out = await applyPredictionDelta({
+      db, uid: UID, groupId: GROUP, season: SEASON, matchId: "p3",
+      before: { result: "home" }, after: { result: "home", moodTaps: 2 },
+    });
+    assert.equal(out.reason, "no-change");
+  });
+
+  await it("the nightly rebuild overwrites forged totals for a recent finished match", async () => {
+    await resetDb();
+    await db.collection("groups").doc(GROUP).set({ name: "Arsenal", groupClubId: GROUP });
+    await db.collection("groupUsers").doc(GROUP).collection("members").doc(UID).set({ uid: UID });
+
+    const now = new Date((SERVER_AGGREGATE_SINCE + 10 * 86400) * 1000);
+    const nowSec = Math.floor(now.getTime() / 1000);
+    await db.collection(`fixtures/${SEASON}/fixtures`).doc("r1").set({
+      status: "FT", goals: { home: 2, away: 1 },
+      homeTeamId: Number(GROUP), awayTeamId: 99, timestamp: nowSec - 86400,
+    });
+    await db.collection("users").doc(UID)
+      .collection("groups").doc(GROUP)
+      .collection("seasons").doc(SEASON)
+      .collection("matches").doc("r1")
+      .set({ result: "home", ScorePrediction: "2-1" });
+    // What a console user could once write.
+    await predRef("r1").set({ result: { draw: 1000, totalVotes: 1001, home: 1 }, injected: { x: 5 } });
+
+    const summary = await runGamificationReconcile({ db, season: SEASON, now, logger: { info: () => {} } });
+
+    const data = (await predRef("r1").get()).data();
+    assert.equal(summary.predictionAggregatesFixed, 1);
+    assert.deepEqual(data.result, { home: 1, totalVotes: 1 });
+    assert.equal(data.scorePredictions["2-1"], 1);
+    assert.equal(data.injected, undefined);
+
+    // Already right: a second run writes nothing.
+    const again = await runGamificationReconcile({ db, season: SEASON, now, logger: { info: () => {} } });
+    assert.equal(again.predictionAggregatesFixed, 0);
+    await predRef("r1").delete();
+    await db.collection(`fixtures/${SEASON}/fixtures`).doc("r1").delete();
   });
 
   // --- Weekly board ------------------------------------------------------

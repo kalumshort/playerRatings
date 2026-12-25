@@ -30,7 +30,8 @@ export type NotificationPrefKey =
   | "lineups"
   | "ratingsOpen"
   | "fullTime"
-  | "result";
+  | "result"
+  | "wrapped";
 
 export const NOTIFICATION_TYPES: {
   key: NotificationPrefKey;
@@ -61,6 +62,11 @@ export const NOTIFICATION_TYPES: {
     key: "result",
     label: "Your result",
     detail: "The next morning: the points your predictions earned.",
+  },
+  {
+    key: "wrapped",
+    label: "Season Wrapped",
+    detail: "Once a season, on the final day: your season in numbers.",
   },
 ];
 

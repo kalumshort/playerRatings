@@ -49,6 +49,8 @@ function PlayerRatingCardBase({
   usersMatchPlayerRating,
   setStoredMotmId,
   storedMotmId,
+  isSkipped = false,
+  onToggleSkip,
 }: any) {
   const theme = useTheme();
   // Ids are normalised to strings at this single point of entry. API-Football
@@ -153,7 +155,7 @@ function PlayerRatingCardBase({
               "&:hover": { borderWidth: "2px" },
             }}
           >
-            {isMOTM ? "MAN OF THE MATCH" : "VOTE MOTM"}
+            {isMOTM ? "Man of the Match" : "Vote MOTM"}
           </Button>
         </Zoom>
       </Box>
@@ -283,11 +285,30 @@ function PlayerRatingCardBase({
               </Typography>
             </Box>
           </Stack>
+        ) : isSkipped ? (
+          /* Skipped: counts as done, adds nothing to the average. */
+          <Stack spacing={1.5} alignItems="center" sx={{ width: "100%", textAlign: "center" }}>
+            <Typography variant="body1" fontWeight={800}>
+              Skipped
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Your skip doesn&apos;t touch {getInitialSurname(player.name)}&apos;s average.
+            </Typography>
+            <Button
+              variant="outlined"
+              onClick={() => onToggleSkip?.(playerKey, false)}
+              sx={{ textTransform: "none", fontWeight: 800 }}
+            >
+              Rate them after all
+            </Button>
+          </Stack>
         ) : (
           /* Rating Input State */
           <ClayRatingInput
             userId={userId}
+            playerName={player.name}
             submitting={isSubmitting}
+            onSkip={onToggleSkip ? () => onToggleSkip(playerKey, true) : undefined}
             onSubmit={(val: number) => {
               setOptimisticRating(val);
               submitRating({
@@ -311,7 +332,13 @@ function PlayerRatingCardBase({
 // compare is enough — no custom comparator needed.
 export const PlayerRatingCard = React.memo(PlayerRatingCardBase);
 
-const ClayRatingInput = ({ onSubmit, userId, submitting = false }: any) => {
+const ClayRatingInput = ({
+  onSubmit,
+  onSkip,
+  userId,
+  playerName,
+  submitting = false,
+}: any) => {
   const theme = useTheme();
   const [val, setVal] = useState(6.0);
   const step = userId === "4hPrbr7QlZSVqm8VB4F8kRXUtDf2" ? 0.1 : 0.5;
@@ -319,7 +346,13 @@ const ClayRatingInput = ({ onSubmit, userId, submitting = false }: any) => {
 
   return (
     <Stack spacing={3} alignItems="center" sx={{ width: "100%" }}>
-      <Stack direction="row" alignItems="center" spacing={3}>
+      <Stack
+        direction="row"
+        alignItems="center"
+        spacing={3}
+        role="group"
+        aria-label={playerName ? `Your rating for ${playerName}` : "Your rating"}
+      >
         <IconButton
           aria-label="Decrease rating"
           disabled={submitting}
@@ -360,6 +393,10 @@ const ClayRatingInput = ({ onSubmit, userId, submitting = false }: any) => {
           <Typography
             variant="h4"
             fontWeight={950}
+            // Announced as the +/- buttons change it, so the value isn't
+            // only visible.
+            aria-live="polite"
+            aria-atomic="true"
             sx={{
               position: "absolute",
               ...getRatingTextSx(val, theme.palette.mode),
@@ -397,8 +434,20 @@ const ClayRatingInput = ({ onSubmit, userId, submitting = false }: any) => {
           "&:hover": { background: activeColor },
         }}
       >
-        SUBMIT RATING
+        Submit rating
       </AsyncButton>
+
+      {onSkip && (
+        <Button
+          variant="text"
+          size="small"
+          disabled={submitting}
+          onClick={onSkip}
+          sx={{ textTransform: "none", fontWeight: 700, color: "text.secondary", mt: -1.5 }}
+        >
+          Didn&apos;t see enough of them? Skip
+        </Button>
+      )}
     </Stack>
   );
 };

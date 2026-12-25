@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import {
   getClubFixtureSummariesServer,
   getGroupBySlugServer,
+  getSeasonConfigServer,
   getManagerSeasonsServer,
   getSeasonPlayerRatingsServer,
   getSeasonSquadServer,
@@ -30,8 +31,8 @@ interface PageProps {
 }
 
 /** Open to everyone from the final day; before that, admins with ?preview=1. */
-async function canShow(preview?: string) {
-  if (isWrappedOpen()) return true;
+async function canShow(opensAt: string, preview?: string) {
+  if (isWrappedOpen(opensAt)) return true;
   return preview === "1" && isSiteAdmin(await getUserIdFromSession());
 }
 
@@ -57,7 +58,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   const group = await getGroupBySlugServer(clubSlug);
   if (!group) return { title: "Club Not Found" };
   const label = formatSeason(WRAPPED_SEASON);
-  const open = isWrappedOpen();
+  const open = isWrappedOpen((await getSeasonConfigServer()).wrappedOpensAt);
   const pots =
     open && group.isPublic === true ? (await loadClub(group)).club.playerOfSeason : null;
   return {
@@ -90,21 +91,24 @@ export default async function WrappedPage({ params, searchParams }: PageProps) {
   const label = formatSeason(WRAPPED_SEASON);
   const clubName = group.name || group.groupName || "";
 
-  if (!(await canShow(preview))) {
+  const { wrappedOpensAt } = await getSeasonConfigServer();
+  if (!(await canShow(wrappedOpensAt, preview))) {
     return (
       <Container maxWidth="sm" sx={{ py: { xs: 4, md: 8 }, textAlign: "center" }}>
         <Typography variant="overline" sx={{ color: "primary.main" }}>
           Season Wrapped
         </Typography>
         <Typography variant="h4" component="h1" sx={{ fontWeight: 800, mb: 1.5 }}>
-          Your {label} Wrapped opens on {wrappedOpensLabel()}
+          Your {label} Wrapped opens on {wrappedOpensLabel(wrappedOpensAt)}
         </Typography>
         <Typography color="text.secondary" sx={{ mb: 3 }}>
           On the final day: {clubName} fans&apos; Player of the Season, the
           manager&apos;s rating, and your own season in numbers. Every match you
           take part in until then counts.
         </Typography>
-        <Button component={Link} href={`/${clubSlug}`} variant="contained" disableElevation>
+        {/* A plain href, not component={Link}: this is a server component, and
+            a function can't cross into the client Button as a prop. */}
+        <Button href={`/${clubSlug}`} variant="contained" disableElevation>
           Go to the next match
         </Button>
       </Container>

@@ -4,6 +4,8 @@ const { computeMatchXp } = require("./computeMatchXp");
 const { computePredictionPoints } = require("./predictionPoints");
 const { publishableName, writeSeasonRow } = require("./progressStore");
 const { createMetricsAccumulator, metricsDateKey } = require("./metrics");
+const { addContribution, predictionContribution } = require("./predictionAggregate");
+const { rebuildMatchIds, writeRebuiltAggregates } = require("./predictionStore");
 
 /**
  * The weekly board's window: club matches that kicked off in the last seven
@@ -159,6 +161,7 @@ async function runGamificationReconcile({
     groups: 0,
     totalsFixed: 0,
     fixturesScored: 0,
+    predictionAggregatesFixed: 0,
   };
 
   const fixtures = await loadFinishedFixtures(db, seasonKey);
@@ -166,6 +169,11 @@ async function runGamificationReconcile({
 
   // Counted on the same pass as XP, so the core numbers cost no extra reads.
   const thisWeek = weekMatchIds(fixtures, Math.floor(now.getTime() / 1000));
+
+  // The crowd's predictions for recent finished matches, rebuilt from the same
+  // fan docs this pass already reads. `${groupId}|${matchId}` -> counts.
+  const rebuildIds = rebuildMatchIds(fixtures, Math.floor(now.getTime() / 1000));
+  const rebuiltPredictions = new Map();
 
   const metrics = createMetricsAccumulator({
     nowSeconds: Math.floor(now.getTime() / 1000),
@@ -224,6 +232,12 @@ async function runGamificationReconcile({
     if (uids.size === 0) continue;
     summary.groups++;
 
+    // Every recent club match gets an entry, even with no votes, so a doc whose
+    // votes were all withdrawn is still corrected.
+    for (const matchId of clubFixtureOrder) {
+      if (rebuildIds.has(matchId)) rebuiltPredictions.set(`${groupId}|${matchId}`, new Map());
+    }
+
     for (const uid of uids) {
       metrics.recordMember(groupId, uid);
 
@@ -245,6 +259,10 @@ async function runGamificationReconcile({
       let matchesParticipated = 0;
       let predictionPoints = 0;
       let predictionsResolved = 0;
+      // Accuracy for the predictors board: of the finished matches where the
+      // fan called a winner, how many they got right.
+      let resultsPredicted = 0;
+      let resultsCorrect = 0;
       // The weekly board: the same XP, only from this week's matches.
       let weekXp = 0;
       let weekMatches = 0;
@@ -252,6 +270,9 @@ async function runGamificationReconcile({
 
       for (const matchDoc of matchesSnap.docs) {
         const data = matchDoc.data();
+
+        const rebuilt = rebuiltPredictions.get(`${groupId}|${matchDoc.id}`);
+        if (rebuilt) addContribution(rebuilt, predictionContribution(data));
 
         const { xp: matchXp } = computeMatchXp(data);
         if (matchXp > 0) {
@@ -266,7 +287,7 @@ async function runGamificationReconcile({
         }
 
         // The second, separate ladder.
-        const { points, resolved } = computePredictionPoints(
+        const { points, resolved, breakdown } = computePredictionPoints(
           data,
           fixtures.get(matchDoc.id),
           clubId,
@@ -274,6 +295,10 @@ async function runGamificationReconcile({
         if (resolved && points > 0) {
           predictionPoints += points;
           predictionsResolved++;
+        }
+        if (resolved && data.result) {
+          resultsPredicted++;
+          if (breakdown.correctResult) resultsCorrect++;
         }
       }
 
@@ -306,6 +331,8 @@ async function runGamificationReconcile({
         matchesParticipated,
         predictionPoints,
         predictionsResolved,
+        resultsPredicted,
+        resultsCorrect,
         currentStreak,
         bestStreak,
         weekXp,
@@ -319,6 +346,13 @@ async function runGamificationReconcile({
 
   // Season rows must land before the totals below are summed from them.
   await writer.close();
+
+  summary.predictionAggregatesFixed = await writeRebuiltAggregates({
+    db,
+    season: seasonKey,
+    rebuilt: rebuiltPredictions,
+    dryRun,
+  });
 
   // --- All-time totals --------------------------------------------------
   // `userProgress.totalXp` spans every season, so it cannot be rebuilt from

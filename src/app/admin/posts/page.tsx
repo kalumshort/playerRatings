@@ -8,15 +8,26 @@ import {
   getGroupBySlugServer,
   getManagerSeasonsServer,
   getMatchPlayerRatingsServer,
+  getSeasonConfigServer,
+  getSeasonPlayerRatingsServer,
   getSeasonSquadNamesServer,
+  getSeasonSquadServer,
 } from "@/lib/firebase/firebase-admin-queries";
 import { getUserIdFromSession } from "@/lib/auth-server";
 import { isSiteAdmin } from "@/lib/admin/isSiteAdmin";
 import { selectJoinableClubs } from "@/lib/clubDirectory";
-import { CURRENT_SEASON } from "@/lib/config/season";
+import { CURRENT_SEASON, formatSeason } from "@/lib/config/season";
+import { WRAPPED_SEASON, isWrappedOpen } from "@/lib/config/wrapped";
+import { buildSeasonTable } from "@/lib/seo/playerSeason";
+import { clubWrapped } from "@/lib/wrapped/wrapped";
 import { buildFanVerdict, verdictSentence } from "@/lib/seo/fanVerdict";
 import { managerSentence } from "@/lib/manager/approval";
-import { managerCaption, previewCaption, resultCaption } from "@/lib/admin/captions";
+import {
+  managerCaption,
+  previewCaption,
+  resultCaption,
+  wrappedCaption,
+} from "@/lib/admin/captions";
 import CopyCaption from "./CopyCaption";
 
 // Checked here too, so a signed-out visitor's 404 doesn't carry a title that
@@ -43,7 +54,7 @@ const KICKOFF = new Intl.DateTimeFormat("en-GB", {
 
 interface Post {
   key: string;
-  kind: "Result" | "Preview" | "Manager";
+  kind: "Result" | "Preview" | "Manager" | "Wrapped";
   title: string;
   image: string;
   caption: string;
@@ -75,6 +86,12 @@ export default async function ReadyToPostPage() {
   ]);
   const fixtures = fixturesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
   const clubs = selectJoinableClubs(directory).sort((a, b) => a.name.localeCompare(b.name));
+
+  // Wrapped posts from a week before it opens, so launch day's captions can
+  // be drafted; the Player of the Season only once it's open.
+  const { wrappedOpensAt } = await getSeasonConfigServer();
+  const wrappedOpen = isWrappedOpen(wrappedOpensAt);
+  const wrappedSoon = isWrappedOpen(wrappedOpensAt, Date.now() + 7 * 86400 * 1000);
 
   const sections = await Promise.all(
     clubs.map(async (club) => {
@@ -144,6 +161,31 @@ export default async function ReadyToPostPage() {
           title: manager.name,
           image: `/${club.slug}/manager/opengraph-image`,
           caption: managerCaption({ clubSlug: club.slug, sentence }),
+        });
+      }
+
+      if (wrappedSoon) {
+        const pots = wrappedOpen
+          ? clubWrapped({
+              rows: buildSeasonTable({
+                ratings: await getSeasonPlayerRatingsServer(group.id, WRAPPED_SEASON),
+                squad: await getSeasonSquadServer(String(clubId), WRAPPED_SEASON),
+              }),
+              manager: null,
+              fans: 0,
+            }).playerOfSeason
+          : null;
+        posts.push({
+          key: `w${club.slug}`,
+          kind: "Wrapped",
+          title: pots ? pots.name : "Opens on the final day",
+          image: `/${club.slug}/wrapped/opengraph-image`,
+          caption: wrappedCaption({
+            clubName: club.name,
+            clubSlug: club.slug,
+            seasonLabel: formatSeason(WRAPPED_SEASON),
+            playerOfSeason: pots,
+          }),
         });
       }
 
