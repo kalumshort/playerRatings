@@ -5,15 +5,31 @@ import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   getGroupBySlugServer,
+  getSeasonPlayerRatingsServer,
+  getSeasonSquadServer,
   isGroupMemberServer,
 } from "@/lib/firebase/firebase-admin-queries";
+import ClubDataSeed from "@/components/client/ClubDataSeed";
+import SeasonRatingsTable from "@/components/seo/SeasonRatingsTable";
+import { buildSeasonTable, seasonTableSentence } from "@/lib/seo/playerSeason";
 import { getUserIdFromSession } from "@/lib/auth-server";
 import PrivateGroupPlaceholder from "@/components/ui/PrivateGroupPlaceholder";
 import {
   archivedClubSeason,
+  formatSeason,
   isArchivedSeason,
   resolveSeason,
 } from "@/lib/config/season";
+
+/** The club's squad and season ratings, read once per request. */
+async function seasonData(group: any, season: string) {
+  const clubId = String(group.groupClubId ?? group.id);
+  const [squad, ratings] = await Promise.all([
+    getSeasonSquadServer(clubId, season),
+    getSeasonPlayerRatingsServer(group.id, season),
+  ]);
+  return { clubId, squad, ratings, rows: buildSeasonTable({ ratings, squad }) };
+}
 
 interface PageProps {
   params: Promise<{ clubSlug: string }>;
@@ -38,9 +54,16 @@ export async function generateMetadata({
     archivedClubSeason(group),
   );
 
+  // Public clubs lead with the actual standings; private ones stay generic,
+  // since metadata is served to anyone.
+  const lead =
+    group.isPublic === true
+      ? seasonTableSentence((await seasonData(group, season)).rows, group.name)
+      : null;
+
   return {
     title: `${group.name} Player Ratings Leaderboard`,
-    description: `Season-long fan ratings for every ${group.name} player, ranked by average score.`,
+    description: `${lead ? `${lead} ` : ""}Season-long fan ratings for every ${group.name} player, ranked by average score.`,
     alternates: {
       canonical: `https://11votes.com/${clubSlug}/player-stats`,
     },
@@ -76,5 +99,27 @@ export default async function PlayerStatsPage({
     archivedClubSeason(group),
   );
 
-  return <PlayerStatsClient season={season} />;
+  // Read on the server so the leaderboard is in the HTML: seeded into the store
+  // for the interactive list, and rendered as a plain table below it.
+  const { clubId, squad, ratings, rows } = await seasonData(group, season);
+
+  return (
+    <>
+      <ClubDataSeed
+        clubId={clubId}
+        groupId={group.id}
+        season={season}
+        squad={squad}
+        seasonRatings={ratings}
+      />
+      <PlayerStatsClient season={season} />
+      <SeasonRatingsTable
+        rows={rows}
+        clubName={group.name}
+        clubSlug={clubSlug}
+        season={season}
+        seasonLabel={formatSeason(season)}
+      />
+    </>
+  );
 }

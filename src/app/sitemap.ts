@@ -23,6 +23,10 @@ export const revalidate = 86400;
  */
 const LEAGUE_KEY = "premier-league";
 
+/** Season votes a player needs before their page is submitted. Mirrors
+ *  MIN_VOTES in lib/seo/playerSeason. */
+const PLAYER_MIN_VOTES = 5;
+
 /**
  * Last substantive edit to the legal/contact pages. Hardcoded because a real
  * date is the whole point of lastModified — `new Date()` on every request
@@ -101,6 +105,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Numeric API team id -> slug, for mapping fixtures onto club hubs.
   const clubIdToSlug: Record<number, string> = {};
   const clubSlugs: string[] = [];
+  // Group id -> slug, for the player pages below.
+  const playerHubs: { groupId: string; slug: string }[] = [];
 
   groupsSnapshot.forEach((doc) => {
     const data = doc.data();
@@ -114,6 +120,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
     clubIdToSlug[Number(data.groupClubId)] = data.slug;
     clubSlugs.push(data.slug);
+    playerHubs.push({ groupId: doc.id, slug: data.slug });
   });
 
   const clubUrls: MetadataRoute.Sitemap = clubSlugs.flatMap((slug) => [
@@ -154,21 +161,31 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }
   });
 
-  // --- Player pages: deliberately NOT listed yet ------------------------
-  // These should be the strongest long-tail pages on the site. Two problems
-  // originally blocked them; one is now fixed:
-  //
-  //   1. FIXED. `generateMetadata` read `players/{playerId}`, but squads live
-  //      under `teamSquads/{clubId}/season/{season}` as activeSquad /
-  //      seasonSquad, so every page titled itself "Player Not Found". The
-  //      route now resolves the player from the squad (getSquadPlayerServer)
-  //      and carries a real title, description and OG image.
-  //   2. STILL OPEN. The body is entirely client-rendered — server HTML is a
-  //      skeleton, so there is no content for a crawler to index beyond the
-  //      head.
-  //
-  // Submitting ~674 content-less URLs is still worse than omitting them, so
-  // this stays off until the page server-renders its player.
+  // --- Player pages ------------------------------------------------------
+  // Listed now that the page server-renders the player's season (the fans'
+  // average and their match-by-match ratings). Only players with at least
+  // MIN_VOTES this season: a page with one stray vote is thin, and submitting
+  // hundreds of those would cost more than it earns. Coaches aren't players.
+  const playerUrls: MetadataRoute.Sitemap = [];
+  const seasonDocs = await Promise.all(
+    playerHubs.map(({ groupId }) =>
+      adminDb
+        .collection(`groups/${groupId}/seasons/${CURRENT_SEASON}/players`)
+        .select("totalSubmits")
+        .get()
+        .catch(() => null),
+    ),
+  );
+  seasonDocs.forEach((snap, i) => {
+    snap?.forEach((doc) => {
+      if (doc.id.startsWith("coach_")) return;
+      if ((Number(doc.data().totalSubmits) || 0) < PLAYER_MIN_VOTES) return;
+      playerUrls.push({
+        url: `${BASE_URL}/${playerHubs[i].slug}/players/${doc.id}`,
+        priority: 0.5,
+      });
+    });
+  });
 
   // Indexable, but the lowest priority on the site. `priority` is a hint Google
   // documents as ignored; it is kept here to state intent, not to expect an
@@ -192,6 +209,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
     ...clubUrls,
     ...fixtureUrls,
+    ...playerUrls,
     ...staticUrls,
   ];
 }

@@ -61,6 +61,16 @@ export const fetchAllPlayersSeasonOverallRating = createAsyncThunk(
       return rejectWithValue(error.message);
     }
   },
+  {
+    // Skipped when this season's ratings are already in the store, e.g.
+    // seeded from the server render. Without this the client refetched them
+    // straight after hydration, and the pending state flashed the list back
+    // to a skeleton.
+    condition: ({ groupId, currentYear }, { getState }) => {
+      const bucket = (getState() as any)?.playerRatings?.byGroupId?.[groupId];
+      return !(bucket?.overallLoaded && bucket.season === currentYear?.trim());
+    },
+  },
 );
 
 export const fetchMatchPlayerRatings = createAsyncThunk(

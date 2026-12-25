@@ -38,6 +38,8 @@ export interface UserProgress {
   matchesParticipated: number;
   predictionPoints: number;
   predictionsResolved: number;
+  /** Longest run of club matches taken part in this season. */
+  bestStreak: number;
 }
 
 const EMPTY_PROGRESS: UserProgress = {
@@ -47,6 +49,7 @@ const EMPTY_PROGRESS: UserProgress = {
   matchesParticipated: 0,
   predictionPoints: 0,
   predictionsResolved: 0,
+  bestStreak: 0,
 };
 
 const toEntry = (doc: FirebaseFirestore.QueryDocumentSnapshot, i: number) => {
@@ -247,10 +250,31 @@ export const getUserProgress = cache(
         matchesParticipated: Number(row?.matchesParticipated) || 0,
         predictionPoints: Number(row?.predictionPoints) || 0,
         predictionsResolved: Number(row?.predictionsResolved) || 0,
+        bestStreak: Number(row?.bestStreak) || 0,
       };
     } catch (error) {
       console.error("❌ User progress read failed:", error);
       return { ...EMPTY_PROGRESS, uid };
+    }
+  },
+);
+
+/** How many of a club's fans took part this season (any XP). Uses the
+ *  (season, groupId, xp) index the leaderboard already needs. */
+export const getClubFanCount = cache(
+  async (groupId: string, season: string = CURRENT_SEASON): Promise<number> => {
+    try {
+      const snap = await adminDb
+        .collection("userSeasonProgress")
+        .where("season", "==", season)
+        .where("groupId", "==", String(groupId))
+        .where("xp", ">", 0)
+        .count()
+        .get();
+      return snap.data().count;
+    } catch (error) {
+      console.error("❌ Fan count read failed:", error);
+      return 0;
     }
   },
 );

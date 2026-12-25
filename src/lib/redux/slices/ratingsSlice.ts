@@ -30,6 +30,9 @@ interface RatingsState {
     [groupId: string]: {
       /** Season this bucket holds. Ratings are cleared when the user switches season. */
       season?: string;
+      /** Every player's season average for `season` is loaded (not just the
+       *  per-match history of the players someone opened). */
+      overallLoaded?: boolean;
       matches: {
         [matchId: string]: {
           players: PlayerRatingsMap;
@@ -210,6 +213,7 @@ const ratingsSlice = createSlice({
             }
             bucket.players[playerId].seasonOverall = playerData;
           });
+          bucket.overallLoaded = true;
           state.playerSeasonOverallRatingsLoading = false;
         },
       )

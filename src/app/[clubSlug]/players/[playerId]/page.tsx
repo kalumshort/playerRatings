@@ -4,14 +4,34 @@ import { Metadata } from "next";
 import PlayerPageClient from "@/components/client/PlayerPage/PlayerPageClient";
 import { adminDb } from "@/lib/firebase/admin";
 import {
+  getClubFixtureSummariesServer,
   getGroupBySlugServer,
+  getPlayerMatchRatingsServer,
+  getSeasonPlayerRatingsServer,
+  getSeasonSquadServer,
   getSquadPlayerServer,
+  isGroupMemberServer,
 } from "@/lib/firebase/firebase-admin-queries";
+import { getUserIdFromSession } from "@/lib/auth-server";
+import ClubDataSeed from "@/components/client/ClubDataSeed";
+import PlayerSeasonSummary from "@/components/seo/PlayerSeasonSummary";
+import { MIN_VOTES, seasonFromRatings } from "@/lib/manager/approval";
 import {
   archivedClubSeason,
+  formatSeason,
   isArchivedSeason,
   resolveSeason,
 } from "@/lib/config/season";
+
+/** The player's season as their club's fans rated it, match by match. */
+async function ratedSeason(group: any, season: string, playerId: string) {
+  const clubId = String(group.groupClubId ?? group.id);
+  const [perMatch, fixtures] = await Promise.all([
+    getPlayerMatchRatingsServer(group.id, season, playerId),
+    getClubFixtureSummariesServer(clubId, season),
+  ]);
+  return seasonFromRatings(perMatch, fixtures, clubId);
+}
 import JsonLd from "@/components/seo/JsonLd";
 import { breadcrumbJsonLd, playerJsonLd } from "@/lib/seo/jsonLd";
 
@@ -63,6 +83,17 @@ export async function generateMetadata({
 
   const player = await resolvePlayer(group?.groupClubId, season, playerId);
 
+  // A public club's page leads with the fans' actual verdict once enough have
+  // voted. Private clubs keep the generic line: metadata is public.
+  const rated =
+    player?.name && group?.isPublic === true
+      ? await ratedSeason(group, season, playerId)
+      : null;
+  const lead =
+    rated && rated.seasonAverage !== null && rated.totalVotes >= MIN_VOTES
+      ? `${group.name} fans rate ${player.name} ${rated.seasonAverage.toFixed(1)} this season (${rated.totalVotes} votes across ${rated.matches.length} matches). `
+      : "";
+
   return {
     // A named player gets a real title; anything else falls back to the plain
     // brand name via `absolute`, which opts out of the root layout's
@@ -72,7 +103,7 @@ export async function generateMetadata({
     ...(player?.name
       ? {
           title: `${player.name} - Stats & Ratings`,
-          description: `Season performance, match history and fan ratings for ${player.name}${
+          description: `${lead}Season performance, match history and fan ratings for ${player.name}${
             group?.name ? ` at ${group.name}` : ""
           }.`,
           openGraph: { images: player.photo ? [player.photo] : [] },
@@ -120,7 +151,29 @@ export default async function Page({ params, searchParams }: Props) {
   // `totalRating` is the running sum the rating writes increment alongside
   // `totalSubmits`, so the mean is the one over the other. Guarded because a
   // player nobody has rated has no doc at all.
-  const totals = seasonDoc?.data();
+  // Squad and season ratings seed the store, so the page's own lists render on
+  // the server; the match-by-match block renders as plain HTML below them.
+  // A private club's ratings only go into the HTML for its members (the
+  // Firestore rules refuse everyone else the same reads), and never into the
+  // indexable block.
+  const clubId = String(group?.groupClubId ?? group?.id ?? "");
+  const isPublic = group?.isPublic === true;
+  let canSee = isPublic;
+  if (group && !isPublic) {
+    const uid = await getUserIdFromSession();
+    canSee = uid ? await isGroupMemberServer(group.id, uid) : false;
+  }
+  const [squad, seasonRatings, rated] = group && canSee
+    ? await Promise.all([
+        getSeasonSquadServer(clubId, season),
+        getSeasonPlayerRatingsServer(group.id, season),
+        group.isPublic === true ? ratedSeason(group, season, playerId) : Promise.resolve(null),
+      ])
+    : [null, null, null];
+
+  // Public clubs only: JSON-LD is served to anyone, and a private club's
+  // averages are for its members.
+  const totals = isPublic ? seasonDoc?.data() : undefined;
   const ratingCount = Number(totals?.totalSubmits) || 0;
   const averageRating =
     ratingCount > 0 ? Number(totals?.totalRating) / ratingCount : null;
@@ -151,7 +204,26 @@ export default async function Page({ params, searchParams }: Props) {
           ]}
         />
       )}
+      {group && canSee && (
+        <ClubDataSeed
+          clubId={clubId}
+          groupId={group.id}
+          season={season}
+          squad={squad}
+          seasonRatings={seasonRatings}
+        />
+      )}
       <PlayerPageClient playerId={playerId} season={season} />
+      {group && player?.name && rated && (
+        <PlayerSeasonSummary
+          name={player.name}
+          clubName={group.name}
+          clubSlug={clubSlug}
+          season={season}
+          seasonLabel={formatSeason(season)}
+          rated={rated}
+        />
+      )}
     </>
   );
 }

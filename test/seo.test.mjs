@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 
 import { buildFanVerdict, isQuotable, shortName, verdictSentence } from "../src/lib/seo/fanVerdict.ts";
+import { buildSeasonTable, seasonTableSentence } from "../src/lib/seo/playerSeason.ts";
 
 let passed = 0;
 let failed = 0;
@@ -139,6 +140,46 @@ test("fewer than 5 raters: table rows kept, nothing quoted", () => {
 test("shortName keeps the surname", () => {
   assert.equal(shortName("B. Saka"), "Saka");
   assert.equal(shortName("Rodri"), "Rodri");
+});
+
+const squad = {
+  activeSquad: [
+    { id: 1, name: "B. Saka", position: "Attacker" },
+    { id: 2, name: "D. Rice", position: "Midfielder" },
+    { id: 4720, name: "Placeholder", position: "Midfielder" },
+  ],
+  seasonSquad: [{ id: 9, name: "Old Boy", position: "Defender" }],
+};
+
+test("season table: squad players only, coach and placeholder out, best first", () => {
+  const rows = buildSeasonTable({
+    squad,
+    ratings: {
+      1: { totalRating: 40, totalSubmits: 5 }, // 8.0
+      2: { totalRating: 63, totalSubmits: 9 }, // 7.0
+      9: { totalRating: 9, totalSubmits: 1 }, // left in seasonSquad: kept
+      4720: { totalRating: 50, totalSubmits: 5 },
+      coach_7: { totalRating: 50, totalSubmits: 5 },
+      77: { totalRating: 50, totalSubmits: 5 }, // not in the squad
+      3: { totalRating: 0, totalSubmits: 0 },
+    },
+  });
+  assert.deepEqual(rows.map((r) => [r.playerId, r.average, r.votes]), [
+    ["9", 9, 1], ["1", 8, 5], ["2", 7, 9],
+  ]);
+  assert.equal(rows[1].position, "Attacker");
+});
+
+test("season sentence skips players under 5 votes", () => {
+  const rows = buildSeasonTable({
+    squad,
+    ratings: { 1: { totalRating: 40, totalSubmits: 5 }, 9: { totalRating: 9, totalSubmits: 1 } },
+  });
+  assert.equal(
+    seasonTableSentence(rows, "Arsenal"),
+    "Arsenal fans rate B. Saka highest this season at 8.0 (5 votes).",
+  );
+  assert.equal(seasonTableSentence(rows.filter((r) => r.votes < 5), "Arsenal"), null);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

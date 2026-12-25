@@ -9,6 +9,7 @@ import { matchdayPlan } from "../src/lib/matchday.ts";
 import { attributedUrl, readAttribution, refFor } from "../src/lib/share/attribution.ts";
 import { buildManagerSeasons, managerSentence } from "../src/lib/manager/approval.ts";
 import { managerCaption, previewCaption, resultCaption } from "../src/lib/admin/captions.ts";
+import { clubWrapped, personalWrapped } from "../src/lib/wrapped/wrapped.ts";
 
 let passed = 0;
 let failed = 0;
@@ -223,6 +224,55 @@ test("preview and manager captions link to the right page", () => {
     "Arsenal v Spurs (Sat 15:00). Call the score and pick your XI before kick-off: https://11votes.com/arsenal/fixture/9",
   );
   assert.ok(managerCaption({ clubSlug: "arsenal", sentence: "X." }).endsWith("https://11votes.com/arsenal/manager"));
+});
+
+console.log("\nSeason Wrapped\n");
+
+const wfx = (id, gh, ga, short = "FT") => ({
+  id: String(id), fixture: { status: { short } }, goals: { home: gh, away: ga },
+});
+
+test("personal: results called, favourite, MOTM pick", () => {
+  const w = personalWrapped({
+    fixtures: [wfx(1, 2, 0), wfx(2, 1, 1), wfx(3, 0, 1), wfx(4, null, null, "NS")],
+    names: { 10: "B. Saka", 11: "D. Rice", 12: "One-off" },
+    progress: { seasonXp: 420, matchesParticipated: 4, predictionPoints: 55, bestStreak: 3 },
+    matchDocs: {
+      1: { result: "home", players: { 10: 9, 11: 7 }, motmVote: "10" },
+      2: { result: "home", players: { 10: 8, 11: 7, 12: 10 }, motmVote: "10" },
+      3: { result: "away", players: { coach_5: 10 }, motmVote: "11" },
+      4: { result: "home" }, // unplayed: not counted
+    },
+  });
+  assert.deepEqual(w.results, { correct: 2, called: 3 });
+  // Saka 8.5 over two beats the one-off 10.
+  assert.deepEqual(w.favourite, { playerId: "10", name: "B. Saka", average: 8.5, times: 2 });
+  assert.deepEqual(w.motmPick, { playerId: "10", name: "B. Saka", times: 2 });
+  assert.equal(w.ratedMatches, 2);
+  assert.equal(w.xp, 420);
+  assert.equal(w.bestStreak, 3);
+});
+
+test("personal: nothing done gives zeros, not errors", () => {
+  const w = personalWrapped({ fixtures: [], names: {}, progress: {}, matchDocs: {} });
+  assert.equal(w.matches, 0);
+  assert.equal(w.favourite, null);
+  assert.equal(w.motmPick, null);
+});
+
+test("club: Player of the Season needs 10 votes", () => {
+  const rows = [
+    { playerId: "1", name: "A", position: null, average: 9.5, votes: 4 },
+    { playerId: "2", name: "B", position: null, average: 8.1, votes: 12 },
+    { playerId: "3", name: "C", position: null, average: 7.9, votes: 20 },
+    { playerId: "4", name: "D", position: null, average: 7.0, votes: 30 },
+    { playerId: "5", name: "E", position: null, average: 6.0, votes: 30 },
+  ];
+  const c = clubWrapped({ rows, manager: null, fans: 12 });
+  assert.equal(c.playerOfSeason.name, "B");
+  assert.deepEqual(c.runnersUp.map((r) => r.name), ["C", "D"]);
+  assert.equal(c.manager, null);
+  assert.equal(clubWrapped({ rows: rows.slice(0, 1), manager: null, fans: 0 }).playerOfSeason, null);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

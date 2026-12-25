@@ -72,6 +72,13 @@ export const fetchTeamSquad = createAsyncThunk(
       return rejectWithValue(error.message);
     }
   },
+  {
+    // Already in the store (fetched, or seeded from the server render).
+    condition: ({ squadId, currentYear }, { getState }) =>
+      !(getState() as any)?.teamSquads?.byClubId?.[squadId?.trim()]?.[
+        currentYear?.trim()
+      ],
+  },
 );
 
 const teamSquadsSlice = createSlice({

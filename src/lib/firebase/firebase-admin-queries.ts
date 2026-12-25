@@ -1183,3 +1183,145 @@ export const getManagerSeasonsServer = cache(
       { revalidate: 600 },
     )(),
 );
+
+/** Firestore Timestamps to millis, so a doc can cross to a client component. */
+const plain = (data: Record<string, any> | undefined) =>
+  Object.fromEntries(
+    Object.entries(data ?? {}).map(([k, v]) => [
+      k,
+      typeof (v as any)?.toMillis === "function" ? (v as any).toMillis() : v,
+    ]),
+  );
+
+/**
+ * A club's squad doc for a season, as the client's squad slice stores it, so
+ * pages can seed it into the store during the server render. Null when there
+ * is none.
+ */
+export const getSeasonSquadServer = cache(
+  async (clubId: string | number | null | undefined, season: string) => {
+    if (!clubId) return null;
+    try {
+      const snap = await adminDb
+        .collection("teamSquads")
+        .doc(String(clubId))
+        .collection("season")
+        .doc(String(season))
+        .get();
+      if (!snap.exists) return null;
+      const data = plain(snap.data());
+      // The client thunk stores lastUpdated as an ISO string.
+      if (typeof data.lastUpdated === "number") {
+        data.lastUpdated = new Date(data.lastUpdated).toISOString();
+      }
+      return data;
+    } catch (error) {
+      console.error("❌ Season squad read failed:", error);
+      return null;
+    }
+  },
+);
+
+/**
+ * Every player's season totals for a group: playerId → season doc
+ * (`totalRating`, `totalSubmits`, ...). The same docs the client's season
+ * ratings fetch reads, shaped the same way, so they can seed the store.
+ */
+export const getSeasonPlayerRatingsServer = cache(
+  async (groupId: string, season: string): Promise<Record<string, any>> => {
+    try {
+      const snap = await adminDb
+        .collection("groups")
+        .doc(String(groupId))
+        .collection("seasons")
+        .doc(String(season))
+        .collection("players")
+        .get();
+      const out: Record<string, any> = {};
+      for (const d of snap.docs) out[d.id] = { ...plain(d.data()), id: d.id };
+      return out;
+    } catch (error) {
+      console.error("❌ Season player ratings read failed:", error);
+      return {};
+    }
+  },
+);
+
+/** One player's per-match totals this season: matchId → {totalRating, totalSubmits}. */
+export const getPlayerMatchRatingsServer = cache(
+  async (groupId: string, season: string, playerId: string) => {
+    const out: Record<string, { totalRating: number; totalSubmits: number }> = {};
+    try {
+      const snap = await adminDb
+        .collection("groups")
+        .doc(String(groupId))
+        .collection("seasons")
+        .doc(String(season))
+        .collection("players")
+        .doc(String(playerId))
+        .collection("matches")
+        .get();
+      for (const d of snap.docs) {
+        const data = d.data();
+        out[d.id] = {
+          totalRating: Number(data.totalRating) || 0,
+          totalSubmits: Number(data.totalSubmits) || 0,
+        };
+      }
+    } catch (error) {
+      console.error("❌ Player match ratings read failed:", error);
+    }
+    return out;
+  },
+);
+
+/**
+ * A club's fixtures for a season, slimmed to what a results list needs (no
+ * lineups, events or stats). Cached for ten minutes: a full fixture doc is
+ * large, and a player page only needs the opponent and the score.
+ */
+export const getClubFixtureSummariesServer = cache(
+  (clubId: string | number, season: string) =>
+    unstable_cache(
+      async () => {
+        const fixtures = await getFixturesByClubServer(String(clubId), season);
+        return fixtures.map((f: any) => ({
+          id: String(f.id),
+          timestamp: Number(f.timestamp ?? f.fixture?.timestamp) || 0,
+          fixture: {
+            timestamp: Number(f.fixture?.timestamp ?? f.timestamp) || 0,
+            status: { short: f.fixture?.status?.short ?? f.status ?? "" },
+          },
+          teams: {
+            home: { id: f.teams?.home?.id, name: f.teams?.home?.name ?? "" },
+            away: { id: f.teams?.away?.id, name: f.teams?.away?.name ?? "" },
+          },
+          goals: { home: f.goals?.home ?? null, away: f.goals?.away ?? null },
+        }));
+      },
+      ["club-fixture-summaries", String(clubId), String(season)],
+      { revalidate: 600 },
+    )(),
+);
+
+/** A fan's own per-match docs for a season at one club: matchId → doc. */
+export const getUserSeasonMatchDocsServer = cache(
+  async (uid: string, groupId: string, season: string) => {
+    const out: Record<string, any> = {};
+    try {
+      const snap = await adminDb
+        .collection("users")
+        .doc(uid)
+        .collection("groups")
+        .doc(String(groupId))
+        .collection("seasons")
+        .doc(String(season))
+        .collection("matches")
+        .get();
+      for (const d of snap.docs) out[d.id] = plain(d.data());
+    } catch (error) {
+      console.error("❌ User season matches read failed:", error);
+    }
+    return out;
+  },
+);
