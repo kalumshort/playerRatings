@@ -19,10 +19,11 @@ env:
       - BUILD
       - RUNTIME
 
-  # Who can open /admin pages. Same list as ADMIN_UIDS in functions/.env;
-  # uids aren't secrets, and an empty value lets nobody in.
+  # Who can open /admin pages: comma-separated Firebase Auth uids. Uids
+  # aren't secrets. App Hosting rejects an empty value, so to lock everyone
+  # out remove the entry rather than blanking it.
   - variable: SITE_ADMIN_UIDS
-    value: ""
+    value: "4hPrbr7QlZSVqm8VB4F8kRXUtDf2"
     availability:
       - RUNTIME
 
