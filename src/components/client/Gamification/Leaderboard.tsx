@@ -31,10 +31,11 @@ export default function Leaderboard({
   title?: string;
   emptyMessage?: string;
   /** Which ladder this board is ranking. */
-  metric?: "xp" | "predictionPoints";
+  metric?: "xp" | "predictionPoints" | "weekXp";
 }) {
   const theme = useTheme() as any;
   const isPoints = metric === "predictionPoints";
+  const isWeek = metric === "weekXp";
 
   return (
     <Paper sx={{ ...theme.clay?.card, p: { xs: 2, md: 3 } }}>
@@ -127,7 +128,9 @@ export default function Leaderboard({
                   <Typography sx={{ fontWeight: 900, fontSize: "0.9rem" }}>
                     {(isPoints
                       ? entry.predictionPoints
-                      : entry.xp
+                      : isWeek
+                        ? entry.weekXp
+                        : entry.xp
                     ).toLocaleString()}
                   </Typography>
                   <Typography
@@ -136,9 +139,12 @@ export default function Leaderboard({
                   >
                     {isPoints
                       ? `${entry.predictionsResolved} scored`
-                      : `${entry.matchesParticipated} match${
-                          entry.matchesParticipated === 1 ? "" : "es"
-                        }`}
+                      : (() => {
+                          const n = isWeek
+                            ? entry.weekMatches
+                            : entry.matchesParticipated;
+                          return `${n} match${n === 1 ? "" : "es"}`;
+                        })()}
                   </Typography>
                 </Stack>
               </Stack>

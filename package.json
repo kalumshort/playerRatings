@@ -13,7 +13,8 @@
     "test:table": "node --experimental-strip-types --no-warnings test/leagueTable.test.mjs",
     "test:activation": "node --experimental-strip-types --no-warnings test/activation.test.mjs",
     "test:calendar": "node --experimental-strip-types --no-warnings test/calendar.test.mjs",
-    "test:seo": "node --experimental-strip-types --no-warnings test/seo.test.mjs"
+    "test:seo": "node --experimental-strip-types --no-warnings test/seo.test.mjs",
+    "test:loops": "node --experimental-strip-types --no-warnings test/loops.test.mjs"
   },
   "keywords": [],
   "author": "",

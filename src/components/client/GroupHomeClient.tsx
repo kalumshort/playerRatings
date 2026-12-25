@@ -14,6 +14,7 @@ import LatestFixtureItem from "./Fixture/FixtureHeader/LatestFixtureItem";
 import UpcomingFixturesCard from "./Schedule/UpcomingFixturesCard";
 import LatestTeamSeasonRating from "./PlayerRatings/LatestTeamSeasonRating";
 import FirstCallCard from "./Widgets/FirstCallCard";
+import MatchdayCard from "./Widgets/MatchdayCard";
 
 interface GroupHomeClientProps {
   groupId: string;
@@ -94,7 +95,16 @@ export default function GroupHomeClient({
             <LatestFixtureItem />
             {/* Everything below the hero is inset on mobile — edge to edge, the
                 cards had no breathing room against the screen edges. */}
-            <Box sx={{ px: { xs: 2, md: 0 } }}>
+            <Box
+              sx={{
+                px: { xs: 2, md: 0 },
+                display: "flex",
+                flexDirection: "column",
+                gap: 3,
+              }}
+            >
+              {/* What to do about the match above, right now. */}
+              <MatchdayCard groupId={groupId} />
               <UpcomingFixturesCard count={3} />
             </Box>
           </Box>

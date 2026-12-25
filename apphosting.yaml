@@ -19,6 +19,13 @@ env:
       - BUILD
       - RUNTIME
 
+  # Who can open /admin pages. Same list as ADMIN_UIDS in functions/.env;
+  # uids aren't secrets, and an empty value lets nobody in.
+  - variable: SITE_ADMIN_UIDS
+    value: ""
+    availability:
+      - RUNTIME
+
   # Configure environment variables.
   # See https://firebase.google.com/docs/app-hosting/configure#user-defined-environment
   # - variable: MESSAGE

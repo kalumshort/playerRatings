@@ -123,6 +123,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${BASE_URL}/${slug}/cups`, priority: 0.5 },
     { url: `${BASE_URL}/${slug}/player-stats`, priority: 0.6 },
     { url: `${BASE_URL}/${slug}/fans`, priority: 0.6 },
+    { url: `${BASE_URL}/${slug}/manager`, priority: 0.6 },
   ]);
 
   // --- Fixtures ---------------------------------------------------------

@@ -12,6 +12,9 @@ const assert = require("node:assert/strict");
 const {
   detectMatchMilestones,
   isClosingSoonDue,
+  isResultDue,
+  madePredictions,
+  resultMessage,
   messageFor,
 } = require("../notifications/milestones");
 
@@ -120,6 +123,52 @@ it("team news names the receiving club, home or away", () => {
 
 it("full time carries the score", () => {
   assert.equal(messageFor("fullTime", fixture("FT"), "Arsenal").title, "Full time: Arsenal 2-1 Chelsea");
+});
+
+console.log("\nNext-morning result\n");
+
+const HOUR = 60 * 60;
+const KO = 1800000000;
+
+it("result is due the morning after, once", () => {
+  assert.equal(isResultDue(fixture("FT"), {}, KO + 14 * HOUR), true);
+  assert.equal(isResultDue(fixture("FT"), { result: 1 }, KO + 14 * HOUR), false);
+});
+
+it("result is not due mid-match, too soon, too late or unfinished", () => {
+  assert.equal(isResultDue(fixture("2H", 70), {}, KO + 14 * HOUR), false);
+  assert.equal(isResultDue(fixture("FT"), {}, KO + 1 * HOUR), false);
+  assert.equal(isResultDue(fixture("FT"), {}, KO + 31 * HOUR), false);
+  assert.equal(isResultDue(fixture("PST"), {}, KO + 14 * HOUR), false);
+});
+
+it("only fans who made a call hear about it", () => {
+  assert.equal(madePredictions({ moodTaps: 3 }), false);
+  assert.equal(madePredictions(undefined), false);
+  assert.equal(madePredictions({ ScorePrediction: "2-1" }), true);
+  assert.equal(madePredictions({ chosenTeam: { 1: 7 } }), true);
+});
+
+it("result message lists what earned the points", () => {
+  const m = resultMessage(fixture("FT"), {
+    points: 79,
+    breakdown: { correctResult: 15, exactScore: 40, xiHits: 24 },
+  });
+  assert.equal(m.title, "Your Arsenal v Chelsea result: +79 points");
+  assert.equal(m.body, "Right result, exact score, 8/11 of the XI. See where you are on the table.");
+});
+
+it("perfect XI and player to watch read naturally", () => {
+  const m = resultMessage(fixture("FT"), {
+    points: 103,
+    breakdown: { xiHits: 33, perfectXi: 50, playerToWatchInvolved: 20 },
+  });
+  assert.equal(m.body, "The perfect XI, your player to watch delivered. See where you are on the table.");
+});
+
+it("no points gets an honest, short message", () => {
+  const m = resultMessage(fixture("FT"), { points: 0, breakdown: {} });
+  assert.equal(m.title, "Arsenal v Chelsea: no points this time");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

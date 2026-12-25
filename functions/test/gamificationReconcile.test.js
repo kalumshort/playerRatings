@@ -483,6 +483,50 @@ async function row() {
     await clearStreakFixtures();
   });
 
+  // --- Weekly board ------------------------------------------------------
+  console.log("\nWeekly board\n");
+
+  await it("weekXp counts only matches from the last seven days", async () => {
+    await resetDb();
+    await db.collection("groups").doc(GROUP).set({ name: "Arsenal", groupClubId: GROUP });
+    await db.collection("groupUsers").doc(GROUP).collection("members").doc(UID).set({ uid: UID });
+
+    const now = new Date("2026-12-20T12:00:00Z");
+    const nowSec = Math.floor(now.getTime() / 1000);
+    const day = 24 * 60 * 60;
+    const fixtures = { w0: nowSec - 2 * day, w1: nowSec - 20 * day };
+    for (const [id, timestamp] of Object.entries(fixtures)) {
+      await db.collection(`fixtures/${SEASON}/fixtures`).doc(id).set({
+        status: "FT",
+        goals: { home: 1, away: 0 },
+        homeTeamId: Number(GROUP),
+        awayTeamId: 99,
+        timestamp,
+      });
+      await db.collection("users").doc(UID)
+        .collection("groups").doc(GROUP)
+        .collection("seasons").doc(SEASON)
+        .collection("matches").doc(id)
+        .set({ moodTaps: 1 });
+    }
+
+    await runGamificationReconcile({ db, season: SEASON, now, logger: { info: () => {} } });
+
+    const d = await row();
+    assert.equal(d.xp, 2 * XP.moodTap);
+    assert.equal(d.weekXp, XP.moodTap);
+    assert.equal(d.weekMatches, 1);
+    await clearStreakFixtures();
+  });
+
+  await it("weekXp is zero with nothing this week", async () => {
+    await seedStreak([true]); // timestamp 1000: decades ago
+    const d = await row();
+    assert.equal(d.weekXp, 0);
+    assert.equal(d.weekMatches, 0);
+    await clearStreakFixtures();
+  });
+
   // --- The live trigger's write path -----------------------------------
   console.log("\nXP delta (live trigger path)\n");
 

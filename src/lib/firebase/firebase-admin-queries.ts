@@ -29,6 +29,7 @@ import {
 } from "@/lib/league/liveTable";
 import { summariseSeason, type CompetitionRecord } from "@/lib/utils/football-logic";
 import { competitionById } from "@/lib/config/competitions";
+import { buildManagerSeasons, type ManagerSeason } from "@/lib/manager/approval";
 
 /**
  * Builds the directory straight from `groups`, for the window between deploying
@@ -1117,3 +1118,68 @@ export async function getFullTimeStoryServer(
     return { liveStats: {}, moods: null };
   }
 }
+
+/**
+ * Every manager rating a club's fans have given this season:
+ * coachId → matchId → {totalRating, totalSubmits}.
+ *
+ * Read from the per-player history (`players/coach_<id>/matches`), which the
+ * rating write keeps alongside the per-match docs. The coach docs themselves
+ * may not exist (only their subcollection does), so listDocuments() rather
+ * than a query: it returns those missing parents too.
+ */
+async function loadManagerRatings(groupId: string, season: string) {
+  const out: Record<string, Record<string, { totalRating: number; totalSubmits: number }>> = {};
+  const playersRef = adminDb
+    .collection("groups")
+    .doc(String(groupId))
+    .collection("seasons")
+    .doc(String(season))
+    .collection("players");
+  const refs = (await playersRef.listDocuments()).filter((r) =>
+    r.id.startsWith("coach_"),
+  );
+  await Promise.all(
+    refs.map(async (ref) => {
+      const snap = await ref.collection("matches").get();
+      const perMatch: Record<string, { totalRating: number; totalSubmits: number }> = {};
+      for (const d of snap.docs) {
+        const data = d.data();
+        perMatch[d.id] = {
+          totalRating: Number(data.totalRating) || 0,
+          totalSubmits: Number(data.totalSubmits) || 0,
+        };
+      }
+      out[ref.id] = perMatch;
+    }),
+  );
+  return out;
+}
+
+/**
+ * The manager approval page's data: each manager's season, built from their
+ * ratings and the club's fixtures.
+ *
+ * Cached for ten minutes as the finished, slim result: the fixture docs it
+ * reads embed lineups and events, and none of that needs re-reading per view.
+ * Never throws; an empty list renders the page's empty state.
+ */
+export const getManagerSeasonsServer = cache(
+  (groupId: string, clubId: string, season: string) =>
+    unstable_cache(
+      async (): Promise<ManagerSeason[]> => {
+        try {
+          const [ratings, fixtures] = await Promise.all([
+            loadManagerRatings(groupId, season),
+            getFixturesByClubServer(clubId, season),
+          ]);
+          return buildManagerSeasons({ ratings, fixtures, clubId });
+        } catch (error) {
+          console.error("❌ Manager seasons read failed:", error);
+          return [];
+        }
+      },
+      ["manager-seasons", String(groupId), String(clubId), String(season)],
+      { revalidate: 600 },
+    )(),
+);

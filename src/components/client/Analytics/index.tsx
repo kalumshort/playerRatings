@@ -13,12 +13,19 @@ import {
   isInitialised,
   readStoredConsent,
   storeConsent,
+  trackEvent,
   trackPageView,
   updateConsent,
   type ConsentChoice,
 } from "@/lib/analytics";
 
 import CookieBanner from "./CookieBanner";
+import { readAttribution } from "@/lib/share/attribution";
+
+const LANDING_KEY = "11v:shareLanding";
+/** The ref of the fan whose share brought this visitor, kept for crediting a
+ *  sign-up later. */
+export const REF_KEY = "11v:ref";
 
 /**
  * Google Analytics 4, consent and page-view reporting.
@@ -74,6 +81,39 @@ function AnalyticsInner() {
     if (!scriptAllowed) return;
     if (initialise(consent ?? null)) trackPageView(fullPath);
   }, [scriptAllowed, consent, fullPath]);
+
+  // A visit that arrived from a shared card. Noted on landing (the query is
+  // gone after the first navigation) and reported once GA is up, which may be
+  // later, after the visitor accepts cookies.
+  useEffect(() => {
+    const attribution = readAttribution(searchParams);
+    if (!attribution) return;
+    try {
+      window.sessionStorage.setItem(LANDING_KEY, JSON.stringify(attribution));
+      if (attribution.ref) window.localStorage.setItem(REF_KEY, attribution.ref);
+    } catch {
+      // Storage blocked: the UTM tags still reach GA with the page view.
+    }
+    // Landing only, on purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!scriptAllowed || !isInitialised()) return;
+    try {
+      const raw = window.sessionStorage.getItem(LANDING_KEY);
+      if (!raw || raw === "reported") return;
+      const a = JSON.parse(raw);
+      trackEvent("share_link_opened", {
+        medium: a.medium ?? undefined,
+        content_type: a.campaign ?? undefined,
+        has_ref: Boolean(a.ref),
+      });
+      window.sessionStorage.setItem(LANDING_KEY, "reported");
+    } catch {
+      // Nothing to report.
+    }
+  }, [scriptAllowed, consent]);
 
   // Route changes. App Router navigations never reload the document, so
   // without this every visit would report as a single page view.

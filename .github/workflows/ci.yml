@@ -76,6 +76,9 @@ jobs:
       - name: Fan verdict (SEO)
         run: npm run test:seo
 
+      - name: Matchday card and share links
+        run: npm run test:loops
+
       # Functions lint is deliberately not here: it needs functions/ installed
       # for eslint-config-google, and `firebase deploy` already blocks on it
       # via the predeploy hook. A step that cannot fail the build is noise.

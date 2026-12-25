@@ -8,6 +8,8 @@
  * can never send one twice.
  */
 
+const { PREDICTION } = require("../gamification/xpConfig");
+
 const FINISHED = ["FT", "AET", "PEN"];
 // Past regular time but not over: ratings are open in all of these.
 const LATE_STAGES = ["ET", "BT", "P"];
@@ -23,8 +25,14 @@ const RATINGS_OPEN_MINUTE = 80;
 const CLOSING_SOON_MAX_SECONDS = 2 * 60 * 60;
 const CLOSING_SOON_MIN_SECONDS = 30 * 60;
 
+// The next-morning "your result" push goes out once a day, for matches that
+// kicked off in this window before the run: wide enough to cover yesterday's
+// late kick-offs, and two hours clear of anything still being played.
+const RESULT_WINDOW_MAX_SECONDS = 30 * 60 * 60;
+const RESULT_WINDOW_MIN_SECONDS = 2 * 60 * 60;
+
 /** Milestone keys, in matchday order. Also the notification preference keys. */
-const MILESTONES = ["closingSoon", "lineups", "ratingsOpen", "fullTime"];
+const MILESTONES = ["closingSoon", "lineups", "ratingsOpen", "fullTime", "result"];
 
 const statusOf = (fixture) => fixture?.fixture?.status?.short ?? "";
 const elapsedOf = (fixture) => Number(fixture?.fixture?.status?.elapsed) || 0;
@@ -95,6 +103,64 @@ function isClosingSoonDue(fixture, claimed = {}, nowSeconds) {
 }
 
 /**
+ * Whether the next-morning result push is due for a fixture.
+ * @param {object} fixture - Fixture doc.
+ * @param {object} claimed - The doc's `notify` map.
+ * @param {number} nowSeconds - Unix seconds.
+ * @return {boolean}
+ */
+function isResultDue(fixture, claimed = {}, nowSeconds) {
+  if (claimed?.result) return false;
+  if (!FINISHED.includes(statusOf(fixture))) return false;
+  const kickoff = Number(fixture?.timestamp ?? fixture?.fixture?.timestamp);
+  if (!Number.isFinite(kickoff)) return false;
+  const since = nowSeconds - kickoff;
+  return since >= RESULT_WINDOW_MIN_SECONDS && since <= RESULT_WINDOW_MAX_SECONDS;
+}
+
+/**
+ * Whether a fan made any call on the match, so has a result to hear about.
+ * @param {object} doc - The per-user match doc.
+ * @return {boolean}
+ */
+function madePredictions(doc) {
+  const d = doc || {};
+  return Boolean(d.result || d.ScorePrediction || d.preMatchMotm || d.chosenTeam);
+}
+
+/**
+ * One fan's next-morning result: "Your Arsenal v Chelsea result: +55 points",
+ * then what earned them.
+ * @param {object} fixture - Fixture doc.
+ * @param {{points: number, breakdown: object}} scored - computePredictionPoints.
+ * @return {{title: string, body: string}}
+ */
+function resultMessage(fixture, { points, breakdown = {} }) {
+  const home = fixture?.teams?.home?.name ?? "Home";
+  const away = fixture?.teams?.away?.name ?? "Away";
+  const parts = [];
+  if (breakdown.correctResult) parts.push("right result");
+  if (breakdown.exactScore) parts.push("exact score");
+  if (breakdown.xiHits) {
+    const hits = Math.round(breakdown.xiHits / PREDICTION.xiHit);
+    parts.push(breakdown.perfectXi ? "the perfect XI" : `${hits}/11 of the XI`);
+  }
+  if (breakdown.playerToWatchInvolved) parts.push("your player to watch delivered");
+
+  if (points <= 0 || parts.length === 0) {
+    return {
+      title: `${home} v ${away}: no points this time`,
+      body: "Your calls didn't land. The next match is open for predictions.",
+    };
+  }
+  const list = parts.join(", ");
+  return {
+    title: `Your ${home} v ${away} result: +${points} points`,
+    body: `${list.charAt(0).toUpperCase()}${list.slice(1)}. See where you are on the table.`,
+  };
+}
+
+/**
  * The words on the notification. `club` is the hub's club name, so a
  * Chelsea fan's push talks about Chelsea even when they're the away side.
  *
@@ -142,7 +208,12 @@ module.exports = {
   RATINGS_OPEN_MINUTE,
   CLOSING_SOON_MAX_SECONDS,
   CLOSING_SOON_MIN_SECONDS,
+  RESULT_WINDOW_MAX_SECONDS,
+  RESULT_WINDOW_MIN_SECONDS,
   detectMatchMilestones,
   isClosingSoonDue,
+  isResultDue,
+  madePredictions,
+  resultMessage,
   messageFor,
 };

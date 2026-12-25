@@ -24,6 +24,9 @@ export interface LeaderboardEntry {
   /** The separate accuracy ladder. Never summed into `xp`. */
   predictionPoints: number;
   predictionsResolved: number;
+  /** XP from club matches in the last seven days, rebuilt nightly. */
+  weekXp: number;
+  weekMatches: number;
   /** 1-based, assigned after ordering. */
   rank: number;
 }
@@ -55,6 +58,8 @@ const toEntry = (doc: FirebaseFirestore.QueryDocumentSnapshot, i: number) => {
     matchesParticipated: Number(data.matchesParticipated) || 0,
     predictionPoints: Number(data.predictionPoints) || 0,
     predictionsResolved: Number(data.predictionsResolved) || 0,
+    weekXp: Number(data.weekXp) || 0,
+    weekMatches: Number(data.weekMatches) || 0,
     rank: i + 1,
   };
 };
@@ -125,6 +130,41 @@ export const getPredictorLeaderboard = cache(
         .map((entry, i) => ({ ...entry, rank: i + 1 }));
     } catch (error) {
       console.error("❌ Predictor leaderboard read failed:", error);
+      return [];
+    }
+  },
+);
+
+/**
+ * This week's board: XP from club matches in the last seven days.
+ *
+ * The season board can't be won by a newcomer: whoever joined in August is
+ * hundreds of XP ahead for good. This one starts again every week, so a fan
+ * who turned up for one match can be top of it.
+ *
+ * Needs the (season, groupId, weekXp desc) composite index.
+ */
+export const getWeeklyLeaderboard = cache(
+  async (
+    groupId: string,
+    limit = 50,
+    season: string = CURRENT_SEASON,
+  ): Promise<LeaderboardEntry[]> => {
+    try {
+      const snapshot = await adminDb
+        .collection("userSeasonProgress")
+        .where("season", "==", season)
+        .where("groupId", "==", String(groupId))
+        .orderBy("weekXp", "desc")
+        .limit(limit)
+        .get();
+
+      return snapshot.docs
+        .map(toEntry)
+        .filter((entry) => entry.weekXp > 0)
+        .map((entry, i) => ({ ...entry, rank: i + 1 }));
+    } catch (error) {
+      console.error("❌ Weekly leaderboard read failed:", error);
       return [];
     }
   },

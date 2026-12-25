@@ -15,6 +15,8 @@ import {
   type SharePayload,
 } from "@/lib/share";
 import { trackEvent } from "@/lib/analytics";
+import { attributedUrl } from "@/lib/share/attribution";
+import { useAuth } from "@/context/AuthContext";
 
 export interface ShareImageRequest {
   /** The node to rasterise. Null is tolerated (returns "failed"). */
@@ -105,6 +107,7 @@ const keyOf = (req: ShareImageRequest) =>
  */
 export default function useShareImage(): UseShareImage {
   const theme = useTheme();
+  const { userId } = useAuth();
   const [pending, setPending] = useState(false);
   const [mode, setMode] = useState<ShareMode | null>(null);
 
@@ -175,7 +178,13 @@ export default function useShareImage(): UseShareImage {
       setPending(true);
 
       const toastId = req.toastId ?? req.filename;
-      const url = req.url ?? window.location.href.split("#")[0];
+      // Tagged so a visit from this share can be told apart from a typed
+      // address: what card, how it went out, and who sent it.
+      const url = attributedUrl(req.url ?? window.location.href, {
+        contentType: req.contentType,
+        medium: req.forceDownload ? "download" : mode,
+        uid: userId,
+      });
       const payload: SharePayload = {
         filename: req.filename,
         text: req.text,
@@ -250,7 +259,7 @@ export default function useShareImage(): UseShareImage {
         setPending(false);
       }
     },
-    [render],
+    [render, mode, userId],
   );
 
   return { share, prepare, prewarm, pending, mode };

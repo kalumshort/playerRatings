@@ -24,6 +24,7 @@ export default function FansPageClient({
   clubName,
   clubEntries,
   predictorEntries,
+  weeklyEntries = [],
   currentUid,
   rank,
   predictionPoints,
@@ -32,13 +33,17 @@ export default function FansPageClient({
   clubName: string;
   clubEntries: LeaderboardEntry[];
   predictorEntries: LeaderboardEntry[];
+  /** Last seven days only, so a newcomer can top it. */
+  weeklyEntries?: LeaderboardEntry[];
   currentUid: string | null;
   rank: { rank: number; total: number } | null;
   predictionPoints: number;
   predictionsResolved: number;
 }) {
   const theme = useTheme() as any;
-  const [tab, setTab] = useState(0);
+  // Open on this week's board when anyone is on it: it's the one a fan who
+  // joined last week can actually win. Tabs: 0 week, 1 season, 2 predictors.
+  const [tab, setTab] = useState(weeklyEntries.length > 0 ? 0 : 1);
 
   return (
     <Stack spacing={3}>
@@ -109,11 +114,22 @@ export default function FansPageClient({
           variant="fullWidth"
           sx={{ mb: 2 }}
         >
-          <Tab label={clubName} sx={{ fontWeight: 800 }} />
+          <Tab label="This week" sx={{ fontWeight: 800 }} />
+          <Tab label="Season" sx={{ fontWeight: 800 }} />
           <Tab label="Predictors" sx={{ fontWeight: 800 }} />
         </Tabs>
 
         {tab === 0 && (
+          <Leaderboard
+            entries={weeklyEntries}
+            currentUid={currentUid}
+            metric="weekXp"
+            title="Most involved this week"
+            emptyMessage={`No ${clubName} fan has taken part in the last seven days. Play the next match and you're top.`}
+          />
+        )}
+
+        {tab === 1 && (
           <Leaderboard
             entries={clubEntries}
             currentUid={currentUid}
@@ -123,7 +139,7 @@ export default function FansPageClient({
         )}
 
 
-        {tab === 1 && (
+        {tab === 2 && (
           <Stack spacing={2}>
             {/* What earns points, stated up front. Accuracy is the one place
                 being right counts, so the rules should be visible rather than

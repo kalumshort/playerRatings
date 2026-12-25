@@ -7,6 +7,7 @@ import {
   Globe,
   ListOrdered,
   Swords,
+  Briefcase,
 } from "lucide-react";
 
 /**
@@ -50,6 +51,11 @@ export const getNavItems = (clubSlug, { isAuthed = true } = {}) => {
       text: "Player Ratings",
       icon: <Trophy size={20} />,
       path: `/${clubSlug}/player-stats`,
+    },
+    {
+      text: "Manager Rating",
+      icon: <Briefcase size={20} />,
+      path: `/${clubSlug}/manager`,
     },
     // Ranks fans, not players — distinct from "Player Ratings" above,
     // which ranks the squad.

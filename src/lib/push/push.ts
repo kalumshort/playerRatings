@@ -29,7 +29,8 @@ export type NotificationPrefKey =
   | "closingSoon"
   | "lineups"
   | "ratingsOpen"
-  | "fullTime";
+  | "fullTime"
+  | "result";
 
 export const NOTIFICATION_TYPES: {
   key: NotificationPrefKey;
@@ -55,6 +56,11 @@ export const NOTIFICATION_TYPES: {
     key: "fullTime",
     label: "Full time",
     detail: "The score, and a nudge to crown your Fan Man of the Match.",
+  },
+  {
+    key: "result",
+    label: "Your result",
+    detail: "The next morning: the points your predictions earned.",
   },
 ];
 

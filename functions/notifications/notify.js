@@ -24,8 +24,12 @@ const { getMessaging } = require("firebase-admin/messaging");
 const {
   detectMatchMilestones,
   isClosingSoonDue,
+  isResultDue,
+  madePredictions,
+  resultMessage,
   messageFor,
 } = require("./milestones");
+const { computePredictionPoints } = require("../gamification/predictionPoints");
 
 const SITE_URL = process.env.SITE_URL || "https://11votes.com";
 const FCM_BATCH = 500; // sendEachForMulticast's limit
@@ -300,9 +304,94 @@ async function processClosingSoon(db, fixtureRef, season, nowSeconds, logger) {
   }
 }
 
+/**
+ * The next-morning result: each fan who called the match hears what their
+ * calls earned. Personal, so one send per fan rather than one per hub.
+ *
+ * A fan in two hubs for the same match hears once, scored against the first
+ * hub's club (public hubs first, as in fanOut).
+ *
+ * @param {object} db - Firestore.
+ * @param {object} fixture - Fixture doc data.
+ * @param {string} matchId - Fixture id.
+ * @param {string} season - Season key, for the per-user match docs.
+ * @param {object} logger - Functions logger.
+ * @return {Promise<number>} Notifications sent.
+ */
+async function fanOutResults(db, fixture, matchId, season, logger) {
+  const hubs = await hubsForFixture(db, fixture);
+  hubs.sort((a, b) => Number(b.isPublic === true) - Number(a.isPublic === true));
+  const told = new Set();
+  let total = 0;
+
+  for (const hub of hubs) {
+    const members = (await memberUids(db, hub.id)).filter((uid) => !told.has(uid));
+    if (members.length === 0) continue;
+    const recipients = await optedIn(db, members, "result");
+
+    for (const batch of chunk(recipients, GET_ALL_BATCH)) {
+      const refs = batch.map((uid) =>
+        db.doc(`users/${uid}/groups/${hub.id}/seasons/${season}/matches/${matchId}`),
+      );
+      const docs = await db.getAll(...refs);
+
+      for (const [i, doc] of docs.entries()) {
+        const uid = batch[i];
+        const data = doc.data();
+        if (!madePredictions(data)) continue;
+        told.add(uid);
+
+        const scored = computePredictionPoints(data, fixture, hub.groupClubId ?? hub.id);
+        if (!scored.resolved) continue;
+
+        const tokens = await tokensFor(db, [uid]);
+        if (tokens.length === 0) continue;
+        const { title, body } = resultMessage(fixture, scored);
+        const { sent } = await send(
+          tokens,
+          {
+            title,
+            body,
+            link: `${SITE_URL}/${hub.slug}/fans`,
+            tag: `${matchId}-result`,
+          },
+          null,
+        );
+        total += sent;
+      }
+    }
+  }
+  logger?.info?.(`[notify] ${matchId}-result: ${total} sent`);
+  return total;
+}
+
+/**
+ * Called once each morning for fixtures that finished in the last day.
+ * Never throws.
+ * @param {object} db - Firestore.
+ * @param {object} fixtureRef - The fixture doc.
+ * @param {string} season - Season key.
+ * @param {number} nowSeconds - Unix seconds.
+ * @param {object} logger - Functions logger.
+ * @return {Promise<void>}
+ */
+async function processResult(db, fixtureRef, season, nowSeconds, logger) {
+  try {
+    const { data, won } = await claim(db, fixtureRef, (doc, claimed) => ({
+      send: isResultDue(doc, claimed, nowSeconds) ? ["result"] : [],
+      skip: [],
+    }));
+    if (!data || won.length === 0) return;
+    await fanOutResults(db, data, fixtureRef.id, season, logger);
+  } catch (error) {
+    logger?.error?.(`[notify] result failed for ${fixtureRef.id}`, error);
+  }
+}
+
 module.exports = {
   processMatchMilestones,
   processClosingSoon,
+  processResult,
   // Exported for tests.
   claim,
   hubsForFixture,

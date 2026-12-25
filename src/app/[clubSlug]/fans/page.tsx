@@ -10,6 +10,7 @@ import { getUserIdFromSession } from "@/lib/auth-server";
 import {
   getClubLeaderboard,
   getPredictorLeaderboard,
+  getWeeklyLeaderboard,
   getUserProgress,
   getUserRank,
 } from "@/lib/gamification/progressQueries";
@@ -80,9 +81,10 @@ export default async function FansPage({ params, searchParams }: PageProps) {
     archivedClubSeason(group),
   );
 
-  const [clubEntries, predictorEntries] = await Promise.all([
+  const [clubEntries, predictorEntries, weeklyEntries] = await Promise.all([
     getClubLeaderboard(group.id, 50, season),
     getPredictorLeaderboard(group.id, 50, season),
+    getWeeklyLeaderboard(group.id, 50, season),
   ]);
 
   // Only meaningful for a signed-in fan, and only once they have any XP.
@@ -121,6 +123,7 @@ export default async function FansPage({ params, searchParams }: PageProps) {
           clubName={group.name}
           clubEntries={clubEntries}
           predictorEntries={predictorEntries}
+          weeklyEntries={weeklyEntries}
           currentUid={userId}
           rank={rank}
           predictionPoints={progress?.predictionPoints ?? 0}

@@ -38,10 +38,13 @@ const { runGamificationReconcile } = require("./gamification/reconcileJob");
 const {
   processMatchMilestones,
   processClosingSoon,
+  processResult,
 } = require("./notifications/notify");
 const {
   CLOSING_SOON_MIN_SECONDS,
   CLOSING_SOON_MAX_SECONDS,
+  RESULT_WINDOW_MIN_SECONDS,
+  RESULT_WINDOW_MAX_SECONDS,
 } = require("./notifications/milestones");
 
 const nodemailer = require("nodemailer");
@@ -470,6 +473,37 @@ exports.scheduledClosingSoonPush = onSchedule(
       ),
     );
     logger.info(`Closing-soon check ran for ${due.length} fixture(s).`);
+  },
+);
+
+/**
+ * The next-morning result push: what each fan's calls on yesterday's match
+ * earned. 09:00 UK time, so it lands with breakfast rather than at midnight.
+ */
+exports.scheduledResultPush = onSchedule(
+  {
+    schedule: "every day 09:00",
+    timeZone: "Europe/London",
+    timeoutSeconds: 300,
+    memory: "256MiB",
+  },
+  async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const snapshot = await db
+      .collection(`fixtures/${SEASON}/fixtures`)
+      .where("timestamp", ">=", now - RESULT_WINDOW_MAX_SECONDS)
+      .where("timestamp", "<=", now - RESULT_WINDOW_MIN_SECONDS)
+      .get();
+
+    const due = snapshot.docs.filter(
+      (doc) => (doc.data().livePollTier || "club") === "club",
+    );
+    if (due.length === 0) return;
+
+    for (const doc of due) {
+      await processResult(db, doc.ref, String(SEASON), now, logger);
+    }
+    logger.info(`Result push ran for ${due.length} fixture(s).`);
   },
 );
 

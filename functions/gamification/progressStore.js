@@ -198,6 +198,8 @@ async function applyXpDelta({
  * @param {number} [args.predictionsResolved] - Matches that scored any points.
  * @param {number} [args.currentStreak] - Consecutive club matches taken part in.
  * @param {number} [args.bestStreak] - Longest such run this season.
+ * @param {number} [args.weekXp] - XP from club matches in the last seven days.
+ * @param {number} [args.weekMatches] - Matches taken part in over that window.
  * @param {string|null} args.displayName - Already redacted for anonymity.
  * @return {void}
  */
@@ -213,6 +215,8 @@ function writeSeasonRow({
   predictionsResolved = 0,
   currentStreak = 0,
   bestStreak = 0,
+  weekXp = 0,
+  weekMatches = 0,
   displayName,
 }) {
   const rowRef = db
@@ -235,6 +239,11 @@ function writeSeasonRow({
       predictionsResolved,
       currentStreak,
       bestStreak,
+      // The weekly board: XP from club matches in the last seven days,
+      // absolute, rebuilt nightly. Only this job writes it; the live trigger
+      // leaves it alone, so it lags by up to a day.
+      weekXp,
+      weekMatches,
       updatedAt: FieldValue.serverTimestamp(),
     },
     { merge: true },

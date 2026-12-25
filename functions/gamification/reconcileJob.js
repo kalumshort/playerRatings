@@ -5,6 +5,30 @@ const { computePredictionPoints } = require("./predictionPoints");
 const { publishableName, writeSeasonRow } = require("./progressStore");
 const { createMetricsAccumulator, metricsDateKey } = require("./metrics");
 
+/**
+ * The weekly board's window: club matches that kicked off in the last seven
+ * days. Rolling rather than a calendar week, so the board never resets to
+ * empty on a Monday morning before anyone has played.
+ */
+const WEEK_SECONDS = 7 * 24 * 60 * 60;
+
+/**
+ * Match ids in the weekly window.
+ *
+ * @param {Map<string, object>} fixtures - Finished fixtures by match id.
+ * @param {number} nowSeconds - Run time, unix seconds.
+ * @return {Set<string>} Ids of fixtures that kicked off in the last week.
+ */
+function weekMatchIds(fixtures, nowSeconds) {
+  const since = nowSeconds - WEEK_SECONDS;
+  const ids = new Set();
+  for (const [id, data] of fixtures) {
+    const ts = Number(data.timestamp) || 0;
+    if (ts >= since && ts <= nowSeconds) ids.add(id);
+  }
+  return ids;
+}
+
 /** API-Football short codes that mean the result is final. */
 const FINISHED_STATUSES = ["FT", "AET", "PEN"];
 
@@ -141,6 +165,8 @@ async function runGamificationReconcile({
   summary.fixturesScored = fixtures.size;
 
   // Counted on the same pass as XP, so the core numbers cost no extra reads.
+  const thisWeek = weekMatchIds(fixtures, Math.floor(now.getTime() / 1000));
+
   const metrics = createMetricsAccumulator({
     nowSeconds: Math.floor(now.getTime() / 1000),
     fixtures,
@@ -219,6 +245,9 @@ async function runGamificationReconcile({
       let matchesParticipated = 0;
       let predictionPoints = 0;
       let predictionsResolved = 0;
+      // The weekly board: the same XP, only from this week's matches.
+      let weekXp = 0;
+      let weekMatches = 0;
       const participatedIds = new Set();
 
       for (const matchDoc of matchesSnap.docs) {
@@ -229,6 +258,10 @@ async function runGamificationReconcile({
           xp += matchXp;
           matchesParticipated++;
           participatedIds.add(matchDoc.id);
+          if (thisWeek.has(matchDoc.id)) {
+            weekXp += matchXp;
+            weekMatches++;
+          }
           metrics.recordParticipation(groupId, uid, matchDoc.id);
         }
 
@@ -275,6 +308,8 @@ async function runGamificationReconcile({
         predictionsResolved,
         currentStreak,
         bestStreak,
+        weekXp,
+        weekMatches,
         displayName,
       });
       summary.rows++;
@@ -393,4 +428,4 @@ async function countSignups(db, now, logger) {
   return { registeredUsers, signupsLast24h, signupsLast7d };
 }
 
-module.exports = { runGamificationReconcile };
+module.exports = { runGamificationReconcile, weekMatchIds, WEEK_SECONDS };
