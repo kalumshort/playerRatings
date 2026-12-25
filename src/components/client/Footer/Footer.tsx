@@ -29,7 +29,12 @@ const TikTokIcon = (props: SvgIconProps) => (
   </SvgIcon>
 );
 
-const Footer = () => {
+export interface FooterClub {
+  name: string;
+  slug: string;
+}
+
+const Footer = ({ clubs = [] }: { clubs?: FooterClub[] }) => {
   const theme = useTheme();
   const isDark = theme.palette.mode === "dark";
 
@@ -213,6 +218,39 @@ const Footer = () => {
             </Box>
           </Grid>
         </Grid>
+
+        {/* Every club hub, linked from every page: the internal links that
+            let Google find and weigh the 20 hubs. Plain anchors in the SSR
+            HTML, alphabetical so fans can scan for their own. */}
+        {clubs.length > 0 && (
+          <Box component="nav" aria-label="Premier League clubs" sx={{ mt: 6 }}>
+            <FooterHeader>Premier League clubs</FooterHeader>
+            <Box
+              component="ul"
+              sx={{
+                listStyle: "none",
+                p: 0,
+                m: 0,
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "repeat(2, 1fr)",
+                  sm: "repeat(3, 1fr)",
+                  md: "repeat(5, 1fr)",
+                },
+                rowGap: 1.25,
+                columnGap: 3,
+              }}
+            >
+              {clubs.map((club) => (
+                <li key={club.slug}>
+                  <MuiLink component={Link} href={`/${club.slug}`} sx={linkStyle}>
+                    {club.name}
+                  </MuiLink>
+                </li>
+              ))}
+            </Box>
+          </Box>
+        )}
 
         <Divider sx={{ my: 6, opacity: 0.5 }} />
 

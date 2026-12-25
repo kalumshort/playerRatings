@@ -1047,3 +1047,73 @@ export const getUserData = cache(async (userId: string) => {
     }),
   );
 });
+
+/**
+ * id → name for everyone in a club's season squad. The fan verdict uses it to
+ * name a rated player who is missing from the stored team sheet.
+ * cache()d: the page and its metadata both build the verdict.
+ */
+export const getSeasonSquadNamesServer = cache(
+  async (
+    clubId: string | number | null | undefined,
+    season: string,
+  ): Promise<Record<string, string>> => {
+    if (!clubId) return {};
+    try {
+      const squadDoc = await adminDb
+        .collection("teamSquads")
+        .doc(String(clubId))
+        .collection("season")
+        .doc(String(season))
+        .get();
+      const data = squadDoc.data() ?? {};
+      const names: Record<string, string> = {};
+      for (const list of [data.seasonSquad, data.activeSquad]) {
+        if (!Array.isArray(list)) continue;
+        for (const p of list) if (p?.id && p?.name) names[String(p.id)] = p.name;
+      }
+      return names;
+    } catch (error) {
+      console.error("❌ Error reading season squad names:", error);
+      return {};
+    }
+  },
+);
+
+/**
+ * The two group docs the full-time story is told from: the live per-player
+ * fan reactions and the mood curve. Read on the server so a finished match's
+ * story is in the HTML instead of a loading skeleton. Both are group-readable
+ * aggregates with nothing personal in them.
+ */
+export async function getFullTimeStoryServer(
+  groupId: string,
+  matchId: string,
+  season: string,
+): Promise<{ liveStats: Record<string, any>; moods: Record<string, any> | null }> {
+  try {
+    const base = adminDb
+      .collection("groups")
+      .doc(String(groupId))
+      .collection("seasons")
+      .doc(String(season));
+    const [stats, moods] = await Promise.all([
+      base.collection("livePlayerStats").doc(String(matchId)).get(),
+      base.collection("fixtureMoods").doc(String(matchId)).get(),
+    ]);
+    // Plain JSON: Timestamps can't cross into a client component.
+    const plain = (value: unknown) =>
+      JSON.parse(
+        JSON.stringify(value ?? null, (_k, v) =>
+          typeof v?.toMillis === "function" ? v.toMillis() : v,
+        ),
+      );
+    return {
+      liveStats: stats.exists ? plain(stats.data()) : {},
+      moods: moods.exists ? plain(moods.data()) : null,
+    };
+  } catch (error) {
+    console.error("❌ Error reading full-time story:", error);
+    return { liveStats: {}, moods: null };
+  }
+}

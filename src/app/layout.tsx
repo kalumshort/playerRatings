@@ -5,6 +5,7 @@ import StoreProvider from "@/lib/redux/StoreProvider";
 import { AuthProvider } from "@/context/AuthContext";
 import Header from "@/components/client/Header";
 import Footer from "@/components/client/Footer/Footer";
+import { selectJoinableClubs } from "@/lib/clubDirectory";
 import { getAuthSession } from "@/lib/firebase/getAuth";
 import { cookies } from "next/headers";
 import { DrawerProvider } from "@/components/client/Header/DrawerContext";
@@ -14,7 +15,10 @@ import Analytics from "@/components/client/Analytics";
 import PushManager from "@/components/client/Listeners/PushManager";
 import { Suspense } from "react";
 import { X_HANDLE } from "@/lib/config/brand";
-import { getUserHomeSlugServer } from "@/lib/firebase/firebase-admin-queries";
+import {
+  getClubDirectoryServer,
+  getUserHomeSlugServer,
+} from "@/lib/firebase/firebase-admin-queries";
 
 // Configure the fonts
 const outfit = Outfit({
@@ -65,6 +69,13 @@ export const metadata: Metadata = {
     title: "11Votes",
     statusBarStyle: "black-translucent",
   },
+  // Lets Google show the large OG card in Discover and image results.
+  robots: {
+    index: true,
+    follow: true,
+    "max-image-preview": "large",
+    googleBot: { index: true, follow: true, "max-image-preview": "large" },
+  },
   openGraph: {
     siteName: "11Votes",
     locale: "en_GB",
@@ -91,7 +102,15 @@ export default async function RootLayout({
   // The header logo points straight at the fan's own club. Resolved here so
   // it is correct in the first HTML and so the header never has to subscribe
   // to Redux — see getUserHomeSlugServer.
-  const homeSlug = userId ? await getUserHomeSlugServer(userId) : null;
+  // The footer links every club hub: internal links Google follows from every
+  // page on the site. One cached doc read, shared with the club picker.
+  const [homeSlug, directory] = await Promise.all([
+    userId ? getUserHomeSlugServer(userId) : Promise.resolve(null),
+    getClubDirectoryServer(),
+  ]);
+  const footerClubs = selectJoinableClubs(directory)
+    .map(({ name, slug }) => ({ name, slug }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   // Read the cookie on the server
   const cookieStore = await cookies();
@@ -105,7 +124,7 @@ export default async function RootLayout({
   return (
     // Add the font variables to the HTML class list
     <html
-      lang="en"
+      lang="en-GB"
       className={`${outfit.variable} ${jakarta.variable} ${spaceMono.variable}`}
     >
       <body>
@@ -127,7 +146,7 @@ export default async function RootLayout({
                   {children}
                   <AppToaster />
                 </main>
-                <Footer />
+                <Footer clubs={footerClubs} />
                 {/* Inside ThemeRegistry because the consent banner is MUI, and
                     inside Suspense because it reads useSearchParams — without a
                     boundary that would opt every route out of static rendering. */}

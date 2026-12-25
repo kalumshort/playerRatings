@@ -1,12 +1,18 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import {
   getFixtureByIdServer,
+  getFullTimeStoryServer,
   getGroupBySlugServer,
   getMatchPlayerRatingsServer,
   getMatchPredictionsServer,
+  getSeasonSquadNamesServer,
   isGroupMemberServer,
 } from "@/lib/firebase/firebase-admin-queries";
+import FanVerdictTable from "@/components/seo/FanVerdictTable";
+import { buildFanVerdict, verdictSentence } from "@/lib/seo/fanVerdict";
+import { isFinished } from "@/lib/utils/football-logic";
 import FixtureClientWrapper from "@/components/client/Fixture/FixtureClientWrapper";
 import { getUserIdFromSession } from "@/lib/auth-server";
 import PrivateGroupPlaceholder from "@/components/ui/PrivateGroupPlaceholder";
@@ -18,6 +24,27 @@ import {
 import JsonLd from "@/components/seo/JsonLd";
 import { breadcrumbJsonLd, sportsEventJsonLd } from "@/lib/seo/jsonLd";
 import { fixtureDescription, fixtureTitle } from "@/lib/seo/fixtureMeta";
+
+// generateMetadata and the page both need the fixture and, for a finished
+// match, the verdict. cache() makes that one read each per request.
+const fixtureFor = cache(getFixtureByIdServer);
+const ratingsFor = cache(getMatchPlayerRatingsServer);
+
+/** The club's fan verdict, for a finished match the group can show. */
+const verdictFor = cache(async (group: any, fixture: any, matchId: string, season: string) => {
+  if (!isFinished(fixture) || !group?.groupClubId) return null;
+  const [ratings, squadNames] = await Promise.all([
+    ratingsFor(group.id, matchId, season),
+    getSeasonSquadNamesServer(group.groupClubId, season),
+  ]);
+  return buildFanVerdict({
+    fixture,
+    clubId: group.groupClubId,
+    players: ratings?.players,
+    motm: ratings?.motm as any,
+    squadNames,
+  });
+});
 
 interface PageProps {
   params: Promise<{ clubSlug: string; matchId: string }>;
@@ -37,7 +64,7 @@ export async function generateMetadata({
   );
 
   try {
-    const fixture = await getFixtureByIdServer(matchId, season);
+    const fixture = await fixtureFor(matchId, season);
     if (!fixture) return { title: "Match Not Found" };
 
     const { home, away } = fixture.teams;
@@ -48,18 +75,28 @@ export async function generateMetadata({
     const clubName = group?.name || group?.groupName || home.name;
     const canonical = `https://11votes.com/${clubSlug}/fixture/${matchId}`;
 
+    // A public club's finished match leads its description with the actual
+    // verdict ("Arsenal fans voted Saka Man of the Match (42%)..."): a
+    // snippet nobody else can show. Private clubs keep the generic line, since
+    // metadata is served to anyone who asks.
+    const verdict =
+      group?.isPublic === true
+        ? await verdictFor(group, fixture, matchId, season)
+        : null;
+    const lead = verdict ? verdictSentence(verdict, clubName) : null;
+
     return {
       // `absolute` opts out of the layout's "%s | 11Votes" template. The title
       // already names the club and runs close to the truncation limit, and
       // Google appends the site name itself from the homepage's WebSite
       // JSON-LD — so the suffix costs ten characters and buys nothing here.
       title: { absolute: fixtureTitle({ fixture, clubName }) },
-      description: fixtureDescription({ fixture, clubName }),
+      description: fixtureDescription({ fixture, clubName, lead }),
       openGraph: {
         // Per-club, so a link shared out of the Chelsea hub resolves back to
-        // the Chelsea hub rather than collapsing into one shared card.
+        // the Chelsea hub rather than collapsing into one shared card. The
+        // image comes from opengraph-image.tsx alongside this page.
         url: canonical,
-        images: [home.logo, away.logo],
       },
       // Self-referential, and deliberately so. The same fixture under two club
       // slugs is NOT duplicate content: predictions and ratings are fetched per
@@ -119,9 +156,9 @@ export default async function FixturePage({
 
   // 3. Parallel Data Fetching
   const [fixture, predictions, ratingsData] = await Promise.all([
-    getFixtureByIdServer(matchId, season),
+    fixtureFor(matchId, season),
     getMatchPredictionsServer(group.id, matchId, season),
-    getMatchPlayerRatingsServer(group.id, matchId, season),
+    ratingsFor(group.id, matchId, season),
   ]);
 
   if (!fixture) {
@@ -130,6 +167,17 @@ export default async function FixturePage({
     );
     notFound();
   }
+
+  // Finished matches: the verdict table and the full-time story, both read
+  // here so they're in the HTML rather than fetched after hydration.
+  const finished = isFinished(fixture);
+  const [verdict, fullTimeStory] = finished
+    ? await Promise.all([
+        verdictFor(group, fixture, matchId, season),
+        getFullTimeStoryServer(group.id, matchId, season),
+      ])
+    : [null, null];
+  const clubName = group.name || group.groupName || fixture.teams.home.name;
 
   return (
     <>
@@ -145,6 +193,10 @@ export default async function FixturePage({
             venue: fixture.fixture?.venue?.name,
             url: `/${clubSlug}/fixture/${matchId}`,
             matchId,
+            competition: fixture.league?.name,
+            round: fixture.league?.round,
+            season,
+            image: `/${clubSlug}/fixture/${matchId}/opengraph-image`,
           }),
           breadcrumbJsonLd([
             { name: "Home", path: "" },
@@ -160,10 +212,19 @@ export default async function FixturePage({
         initialFixture={fixture}
         initialPredictions={predictions}
         initialRatings={ratingsData}
+        initialFullTimeStory={fullTimeStory}
         group={group}
         matchId={matchId}
         currentYear={season}
       />
+      {verdict && (
+        <FanVerdictTable
+          verdict={verdict}
+          clubName={clubName}
+          clubSlug={clubSlug}
+          matchup={`${fixture.teams.home.name} v ${fixture.teams.away.name}`}
+        />
+      )}
     </>
   );
 }

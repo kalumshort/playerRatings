@@ -16,6 +16,7 @@ import HeatXI, { type SquadLookup } from "./HeatXI";
 import SubVerdicts from "./SubVerdicts";
 import MoodArc from "./MoodArc";
 import YourMatch from "./YourMatch";
+import { useFixtureServerData } from "../../FixtureServerData";
 
 interface FullTimeStoryProps {
   fixture: any;
@@ -45,10 +46,20 @@ export default function FullTimeStory({
   const matchId = String(fixture?.fixture?.id ?? "");
   const clubId = groupData?.groupClubId;
 
-  const [liveStats, setLiveStats] = useState<LiveStatsDoc | null>(null);
-  const [moods, setMoods] = useState<Record<string, any> | null>(null);
+  // The page reads the two group docs on the server, so the story is in the
+  // HTML on first paint. Only the fan's own stances are left to fetch.
+  const server = useFixtureServerData().fullTimeStory;
+  const [liveStats, setLiveStats] = useState<LiveStatsDoc | null>(
+    (server?.liveStats as LiveStatsDoc) ?? null,
+  );
+  const [moods, setMoods] = useState<Record<string, any> | null>(
+    server?.moods ?? null,
+  );
   const [stances, setStances] = useState<StanceMap>({});
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    server ? "ready" : "loading",
+  );
+  const haveServerStory = Boolean(server);
 
   useEffect(() => {
     if (!matchId || !groupId) return;
@@ -62,9 +73,15 @@ export default function FullTimeStory({
         // a guest has none, and asking for one is a guaranteed denied read.
         const wantsOwn = Boolean(user?.uid) && !isGuestView;
 
+        if (haveServerStory && !wantsOwn) return;
+
         const [statsSnap, moodSnap, voterSnap] = await Promise.all([
-          getDoc(doc(clientDB, `${base}/livePlayerStats`, matchId)),
-          getDoc(doc(clientDB, `${base}/fixtureMoods`, matchId)),
+          haveServerStory
+            ? Promise.resolve(null)
+            : getDoc(doc(clientDB, `${base}/livePlayerStats`, matchId)),
+          haveServerStory
+            ? Promise.resolve(null)
+            : getDoc(doc(clientDB, `${base}/fixtureMoods`, matchId)),
           wantsOwn
             ? getDoc(
                 doc(
@@ -79,8 +96,10 @@ export default function FullTimeStory({
         ]);
 
         if (cancelled) return;
-        setLiveStats(statsSnap.exists() ? (statsSnap.data() as LiveStatsDoc) : {});
-        setMoods(moodSnap.exists() ? moodSnap.data() : null);
+        if (statsSnap) {
+          setLiveStats(statsSnap.exists() ? (statsSnap.data() as LiveStatsDoc) : {});
+        }
+        if (moodSnap) setMoods(moodSnap.exists() ? moodSnap.data() : null);
         setStances(voterSnap?.exists() ? (voterSnap.data()?.stances ?? {}) : {});
         setStatus("ready");
       } catch (error) {
@@ -92,7 +111,7 @@ export default function FullTimeStory({
     return () => {
       cancelled = true;
     };
-  }, [matchId, groupId, currentYear, user?.uid, isGuestView]);
+  }, [matchId, groupId, currentYear, user?.uid, isGuestView, haveServerStory]);
 
   /** id -> name/photo for everyone on the teamsheet, both sides' subs included. */
   const squad: SquadLookup = useMemo(() => {

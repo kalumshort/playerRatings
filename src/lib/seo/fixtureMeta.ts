@@ -77,16 +77,27 @@ interface FixtureMetaArgs {
   fixture: any;
   /** The hub this URL belongs to — the whole point of the differentiation. */
   clubName: string;
+  /**
+   * A finished match's actual verdict, as one sentence ("Arsenal fans voted
+   * Saka Man of the Match..."). When present it leads the description: a
+   * snippet only this page can show.
+   */
+  lead?: string | null;
 }
 
 /**
- * e.g. "Arsenal Fan Ratings: Arsenal vs Chelsea, 12 Jan 2026"
+ * e.g. "Arsenal Player Ratings: Arsenal vs Chelsea, 12 Jan 2026", or before
+ * kick-off "Arsenal Predicted XI & Score: Arsenal vs Chelsea, 12 Jan 2026".
+ *
+ * The labels are the phrases people search ("arsenal player ratings",
+ * "arsenal predicted lineup"), not our own vocabulary. Check Search Console CTR
+ * against the pre-change baseline and roll back if it does worse.
  *
  * The club name repeating is intentional, not an oversight. It reads
  * naturally, it is the differentiator between the two URLs, and it matches the
  * query people actually type ("arsenal player ratings"). For a community group
  * that is not one of the two teams it reads just as well — "The United Stand
- * Fan Ratings: Arsenal vs Chelsea".
+ * Player Ratings: Arsenal vs Chelsea".
  */
 export function fixtureTitle({ fixture, clubName }: FixtureMetaArgs): string {
   const home = fixture?.teams?.home?.name ?? "";
@@ -94,7 +105,7 @@ export function fixtureTitle({ fixture, clubName }: FixtureMetaArgs): string {
   const date = kickoffLabel(fixture);
 
   const label =
-    offering(fixture) === "ratings" ? "Fan Ratings" : "Fan Predictions";
+    offering(fixture) === "ratings" ? "Player Ratings" : "Predicted XI & Score";
 
   const matchup = `${home} vs ${away}`;
 
@@ -111,6 +122,7 @@ export function fixtureTitle({ fixture, clubName }: FixtureMetaArgs): string {
 export function fixtureDescription({
   fixture,
   clubName,
+  lead,
 }: FixtureMetaArgs): string {
   const home = fixture?.teams?.home?.name ?? "";
   const away = fixture?.teams?.away?.name ?? "";
@@ -119,6 +131,7 @@ export function fixtureDescription({
   const when = date ? ` on ${date}` : "";
 
   if (offering(fixture) === "ratings") {
+    if (lead) return `${lead} How ${clubName} fans rated every player in ${matchup}${when}.`;
     return `How ${clubName} fans rated every player in ${matchup}${when}, plus the Man of the Match vote and the fan consensus.`;
   }
 

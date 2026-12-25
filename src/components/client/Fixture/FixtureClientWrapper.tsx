@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux"; // Added useSelector
 import { Box, useMediaQuery, useTheme } from "@mui/material";
 
@@ -22,11 +22,13 @@ import { GroupPredictionsListener } from "../Listeners/GroupPredictionsListener"
 import { GroupRatingsListener } from "../Listeners/GroupRatingsListener";
 import { selectFixtureById } from "@/lib/redux/selectors/fixturesSelectors";
 import { isFinished, isLive } from "@/lib/utils/football-logic";
+import { FixtureServerDataProvider } from "./FixtureServerData";
 
 export default function FixtureClientWrapper({
   initialFixture,
   initialPredictions,
   initialRatings,
+  initialFullTimeStory = null,
   group,
   matchId,
   currentYear,
@@ -55,9 +57,12 @@ export default function FixtureClientWrapper({
   // otherwise fallback to initialFixture (Server Side Props)
   const fixture = liveFixture || initialFixture;
 
-  useEffect(() => {
-    if (hasHydrated.current) return;
-
+  // Seed the store from the server props DURING render, not in an effect.
+  // In an effect, the first render (and so the server HTML) had no
+  // predictions or ratings in it: the prediction cards rendered "-" and the
+  // crowd's verdict never reached a crawler. Same guarded render-phase
+  // dispatch as GroupClientInitializer; the ref keeps it to once per page.
+  if (!hasHydrated.current) {
     if (initialPredictions) {
       dispatch(
         fetchMatchPrediction({ groupId, matchId, data: initialPredictions }),
@@ -78,7 +83,12 @@ export default function FixtureClientWrapper({
     }
 
     hasHydrated.current = true;
-  }, [dispatch, initialPredictions, initialRatings, groupId, matchId]);
+  }
+
+  const serverData = useMemo(
+    () => ({ fullTimeStory: initialFullTimeStory }),
+    [initialFullTimeStory],
+  );
 
   // Derived state based on the merged fixture
   const isPreMatch = ["NS", "TBD"].includes(fixture?.fixture?.status?.short);
@@ -89,6 +99,7 @@ export default function FixtureClientWrapper({
   const showRatings = isLive(fixture) || isFinished(fixture);
 
   return (
+    <FixtureServerDataProvider value={serverData}>
     <Box sx={{ width: "100%", pb: 5 }}>
       {/* --- REAL-TIME LISTENERS --- */}
       <FixtureListener
@@ -166,5 +177,6 @@ export default function FixtureClientWrapper({
         ) : null}
       </Box>
     </Box>
+    </FixtureServerDataProvider>
   );
 }

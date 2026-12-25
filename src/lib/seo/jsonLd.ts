@@ -87,6 +87,13 @@ export const sportsTeamJsonLd = (club: {
 const FINISHED = ["FT", "AET", "PEN"];
 const CANCELLED = ["PST", "CANC", "ABD", "AWD", "WO"];
 
+/** 2026 → "2026/27", the way UK football names a season. */
+const seasonLabel = (season: string | number) => {
+  const start = Number(season);
+  if (!Number.isFinite(start)) return String(season);
+  return `${start}/${String((start + 1) % 100).padStart(2, "0")}`;
+};
+
 export const sportsEventJsonLd = (args: {
   homeName: string;
   awayName: string;
@@ -104,6 +111,12 @@ export const sportsEventJsonLd = (args: {
    * rather than looking like two competing events.
    */
   matchId?: string | number;
+  /** Competition name and round from the fixture's `league` block. */
+  competition?: string | null;
+  round?: string | null;
+  season?: string | number | null;
+  /** Absolute or site-relative URL of the page's OG card. */
+  image?: string | null;
 }): JsonLd | null => {
   if (!args.startDate) return null;
 
@@ -137,6 +150,26 @@ export const sportsEventJsonLd = (args: {
     },
     ...(args.venue
       ? { location: { "@type": "Place", name: args.venue } }
+      : {}),
+    ...(args.image
+      ? {
+          image: args.image.startsWith("http")
+            ? args.image
+            : `${BASE_URL}${args.image}`,
+        }
+      : {}),
+    // The match belongs to a competition: "Premier League 2026/27,
+    // Regular Season - 16".
+    ...(args.competition
+      ? {
+          superEvent: {
+            "@type": "SportsEvent",
+            name: [args.competition, args.season ? seasonLabel(args.season) : null]
+              .filter(Boolean)
+              .join(" "),
+            ...(args.round ? { description: args.round } : {}),
+          },
+        }
       : {}),
     // Not surfaced as a schema field, but useful to keep the finished check
     // honest if this is extended with a result later.
