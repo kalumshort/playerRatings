@@ -32,6 +32,11 @@ import { summariseSeason, type CompetitionRecord } from "@/lib/utils/football-lo
 import { competitionById } from "@/lib/config/competitions";
 import { buildManagerSeasons, type ManagerSeason } from "@/lib/manager/approval";
 import { sortPolls, type TransferPoll } from "@/lib/transfers/polls";
+import {
+  EMPTY_TOTALS,
+  type SeasonPicksResult,
+  type SeasonPicksTotals,
+} from "@/lib/seasonPicks/picks";
 
 /**
  * Builds the directory straight from `groups`, for the window between deploying
@@ -1339,15 +1344,21 @@ export const getSeasonConfigServer = cache(() =>
     async () => {
       try {
         const snap = await adminDb.doc("config/season").get();
-        return { wrappedOpensAt: resolveWrappedOpensAt(snap.data()?.wrappedOpensAt) };
+        const lock = snap.data()?.seasonPicksLockAt;
+        return {
+          wrappedOpensAt: resolveWrappedOpensAt(snap.data()?.wrappedOpensAt),
+          // Millis, or null when season predictions aren't open this season.
+          seasonPicksLockAt: typeof lock?.toMillis === "function" ? (lock.toMillis() as number) : null,
+          current: snap.data()?.current ? String(snap.data()?.current) : null,
+        };
       } catch (error) {
         console.error("❌ Season config read failed:", error);
-        return { wrappedOpensAt: resolveWrappedOpensAt(null) };
+        return { wrappedOpensAt: resolveWrappedOpensAt(null), seasonPicksLockAt: null, current: null };
       }
     },
     // The fallback is in the key, so changing the constant takes effect at
     // once instead of after a stale cached copy expires.
-    ["season-config", WRAPPED_OPENS_AT],
+    ["season-config", "v2", WRAPPED_OPENS_AT],
     { revalidate: 600 },
   )(),
 );
@@ -1405,3 +1416,43 @@ function toTransferPoll(groupId: string, id: string, data: Record<string, any>):
     closesAt: millis(data.closesAt),
   };
 }
+
+/**
+ * A club's season-prediction crowd totals and, once the season is over, the
+ * real answers. Cached for a minute. Never throws.
+ */
+export const getSeasonPicksServer = cache((groupId: string, season: string) =>
+  unstable_cache(
+    async (): Promise<{ totals: SeasonPicksTotals; result: SeasonPicksResult | null }> => {
+      try {
+        const base = adminDb.collection("groups").doc(String(groupId)).collection("seasons").doc(String(season));
+        const [totalsSnap, resultSnap] = await Promise.all([
+          base.collection("seasonPicksTotals").doc("current").get(),
+          base.collection("seasonPicksResult").doc("current").get(),
+        ]);
+        const t = totalsSnap.data() ?? {};
+        const r = resultSnap.data();
+        return {
+          totals: {
+            total: Number(t.total) || 0,
+            position: t.position ?? {},
+            topScorer: t.topScorer ?? {},
+            playerOfSeason: t.playerOfSeason ?? {},
+          },
+          result: r
+            ? {
+                position: Number.isInteger(r.position) ? r.position : null,
+                topScorers: Array.isArray(r.topScorers) ? r.topScorers.map(String) : [],
+                playerOfSeason: r.playerOfSeason ? String(r.playerOfSeason) : null,
+              }
+            : null,
+        };
+      } catch (error) {
+        console.error("❌ Season picks read failed:", error);
+        return { totals: EMPTY_TOTALS, result: null };
+      }
+    },
+    ["season-picks", String(groupId), String(season)],
+    { revalidate: 60 },
+  )(),
+);

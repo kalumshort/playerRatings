@@ -53,6 +53,7 @@ const {
   pollRef,
 } = require("./transfers/pollStore");
 const { cleanPollInput } = require("./transfers/polls");
+const { applySeasonPickWrite, resolveSeasonPicks } = require("./seasonPicks/pickStore");
 const {
   processMatchMilestones,
   processClosingSoon,
@@ -627,6 +628,46 @@ exports.onMoodFanWrite = liveTrigger(
 exports.onReactionFanWrite = liveTrigger(
   "reactions",
   "groups/{groupId}/seasons/{season}/eventsReactions/{matchId}/fans/{uid}",
+);
+
+// --- SEASON PREDICTIONS -------------------------------------------------------
+// One pick doc per fan per club per season; this keeps the crowd totals.
+exports.onSeasonPickWrite = onDocumentWritten(
+  {
+    document: "groups/{groupId}/seasons/{season}/seasonPicks/{uid}",
+    maxInstances: MAX_INSTANCES,
+    memory: "256MiB",
+    timeoutSeconds: 60,
+  },
+  async (event) => {
+    const { uid, groupId, season } = event.params;
+    try {
+      await applySeasonPickWrite({
+        db,
+        uid,
+        groupId,
+        season,
+        before: event.data?.before?.data() ?? null,
+        after: event.data?.after?.data() ?? null,
+      });
+    } catch (error) {
+      logger.error("[season picks] not counted", { uid, groupId, error: error.message });
+    }
+  },
+);
+
+// After the final day, writes each club's real answers. The reconcile at 03:00
+// scores everyone against them.
+exports.resolveSeasonPicksJob = onSchedule(
+  {
+    schedule: "every day 23:30",
+    timeZone: "Europe/London",
+    timeoutSeconds: 300,
+    memory: "256MiB",
+  },
+  async () => {
+    await resolveSeasonPicks({ db, leagueId: LEAGUE_ID, logger });
+  },
 );
 
 // --- TRANSFER POLLS ---------------------------------------------------------

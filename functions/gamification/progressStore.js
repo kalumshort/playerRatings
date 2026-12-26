@@ -221,6 +221,7 @@ function writeSeasonRow({
   bestStreak = 0,
   weekXp = 0,
   weekMatches = 0,
+  seasonPickPoints = 0,
   displayName,
 }) {
   const rowRef = db
@@ -250,6 +251,9 @@ function writeSeasonRow({
       // leaves it alone, so it lags by up to a day.
       weekXp,
       weekMatches,
+      // Season predictions, once the season is resolved. Already included in
+      // predictionPoints; kept separately so the page can show the split.
+      seasonPickPoints,
       updatedAt: FieldValue.serverTimestamp(),
     },
     { merge: true },

@@ -59,9 +59,9 @@ function codeSeasons() {
  * Fixtures the feed has for the league in a season, or null without a key.
  * @param {string} apiKey - API-Football key.
  * @param {string} season - Target season.
- * @return {Promise<number|null>} Fixture count.
+ * @return {Promise<object|null>} `{ count, firstKickoff }` (seconds), or null.
  */
-async function feedFixtureCount(apiKey, season) {
+async function feedFixtures(apiKey, season) {
   if (!apiKey) return null;
   const res = await fetch(
     `https://v3.football.api-sports.io/fixtures?league=${LEAGUE_ID}&season=${season}`,
@@ -70,7 +70,9 @@ async function feedFixtureCount(apiKey, season) {
   const body = await res.json();
   const errors = body?.errors && Object.keys(body.errors).length ? body.errors : null;
   if (errors) throw new Error(`Feed error: ${JSON.stringify(errors)}`);
-  return Array.isArray(body?.response) ? body.response.length : 0;
+  const list = Array.isArray(body?.response) ? body.response : [];
+  const kickoffs = list.map((f) => Number(f?.fixture?.timestamp)).filter((t) => t > 0);
+  return { count: list.length, firstKickoff: kickoffs.length ? Math.min(...kickoffs) : null };
 }
 
 /**
@@ -121,8 +123,13 @@ function rewrite(file, pattern, replacement) {
   }
 
   // 1. Has the feed published the new season?
+  // The first kick-off also sets when season predictions lock.
+  let firstKickoff = null;
   try {
-    const n = await feedFixtureCount(env.FOOTBALL_API_KEY, to);
+    const feed = await feedFixtures(env.FOOTBALL_API_KEY, to);
+    const n = feed === null ? null : feed.count;
+    firstKickoff = feed?.firstKickoff ?? null;
+    if (firstKickoff) console.log(`  · Season predictions will lock at the first kick-off: ${new Date(firstKickoff * 1000).toISOString()}`);
     if (n === null) warnings.push("No FOOTBALL_API_KEY in functions/.env.local, so the feed wasn't checked.");
     else if (n < 380) problems.push(`The feed has ${n} Premier League fixtures for ${to}; a full season is 380. Wait for the fixture release.`);
     else console.log(`  ✓ Feed has ${n} fixtures for ${to}`);
@@ -168,10 +175,12 @@ function rewrite(file, pattern, replacement) {
     rewrite(FILES.functions, /^const SEASON = \d{4};/m, `const SEASON = ${to};`);
   }
 
-  const { FieldValue } = require("firebase-admin/firestore");
+  const { FieldValue, Timestamp } = require("firebase-admin/firestore");
   await db.doc("config/season").set(
     {
       current: to,
+      // Season predictions open now and lock at the first kick-off.
+      ...(firstKickoff && { seasonPicksLockAt: Timestamp.fromMillis(firstKickoff * 1000) }),
       selectable,
       previous: code.web === to ? config?.previous ?? null : code.web,
       wrappedOpensAt: code.wrappedOpensAt,

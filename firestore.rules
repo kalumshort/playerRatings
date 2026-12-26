@@ -84,6 +84,23 @@ service cloud.firestore {
               : v in ['yes', 'maybe', 'no']);
     }
 
+    function seasonPicksOpen(seasonId) {
+      let c = get(/databases/$(database)/documents/config/season);
+      return c != null
+        && string(c.data.get('current', '')) == seasonId
+        && c.data.get('seasonPicksLockAt', null) != null
+        && request.time < c.data.seasonPicksLockAt;
+    }
+
+    function isValidSeasonPick() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['position', 'topScorer', 'playerOfSeason', 'updatedAt'])
+        && d.get('updatedAt', null) == request.time
+        && (!('position' in d) || (d.position is int && d.position >= 1 && d.position <= 20))
+        && (!('topScorer' in d) || (d.topScorer is string && d.topScorer.size() <= 24))
+        && (!('playerOfSeason' in d) || (d.playerOfSeason is string && d.playerOfSeason.size() <= 24));
+    }
+
     // =========================================================
     // 2. COLLECTION RULES
     // =========================================================
@@ -198,9 +215,28 @@ service cloud.firestore {
           }
         }
 
-        match /seasonPredictions/{questionKey} {
+        // SEASON PREDICTIONS
+        // One pick doc per fan: final position, top scorer, Player of the
+        // Season. Open for the current season until config/season's
+        // seasonPicksLockAt. Totals and results are server-written
+        // (functions/seasonPicks). Keep in step with seasonPicks/picks.js.
+        match /seasonPicks/{userId} {
+          allow read: if isOwner(userId);
+          allow delete: if false;
+          allow create, update: if isOwner(userId)
+            && canWriteGroup(groupId)
+            && seasonPicksOpen(seasonId)
+            && isValidSeasonPick();
+        }
+
+        match /seasonPicksTotals/{docId} {
           allow read: if canReadGroup(groupId);
-          allow create, update: if canWriteGroup(groupId);
+          allow write: if false;
+        }
+
+        match /seasonPicksResult/{docId} {
+          allow read: if canReadGroup(groupId);
+          allow write: if false;
         }
       }
     }

@@ -162,6 +162,7 @@ async function main() {
     await setDoc(doc(db, `groups/${PUB}/polls/expired`), { kind: "sign", closesAt: earlier, closed: false });
     await setDoc(doc(db, `groups/${PUB}/polls/shut`), { kind: "sign", closesAt: later, closed: true });
     await setDoc(doc(db, `groups/${PRIV}/polls/priv1`), { kind: "sign", closesAt: later, closed: false });
+    await setDoc(doc(db, "config/season"), { current: YEAR, seasonPicksLockAt: later });
     await setDoc(doc(db, `leagues/season/${YEAR}/39/table/current`), {
       groups: [{ name: "Premier League", rows: [] }],
     });
@@ -546,6 +547,29 @@ async function main() {
     assertSucceeds(getDoc(doc(member, `groups/${PUB}/polls/sign1/votes/${MEMBER}`))));
   await it("member CANNOT read another fan's vote", () =>
     assertFails(getDoc(doc(member, `groups/${PRIV}/polls/priv1/votes/${ADMIN}`))));
+
+  console.log("\nSeason predictions");
+  const pick = (db, season, uid, data) =>
+    setDoc(doc(db, `groups/${PUB}/seasons/${season}/seasonPicks/${uid}`), { ...data, updatedAt: serverTimestamp() }, { merge: true });
+  await it("member CAN make season picks", () =>
+    assertSucceeds(pick(member, YEAR, MEMBER, { position: 3, topScorer: "p1", playerOfSeason: "p2" })));
+  await it("member CAN change a pick before the lock", () =>
+    assertSucceeds(pick(member, YEAR, MEMBER, { position: 2 })));
+  await it("member CANNOT pick position 21", () => assertFails(pick(member, YEAR, MEMBER, { position: 21 })));
+  await it("member CANNOT add other fields", () => assertFails(pick(member, YEAR, MEMBER, { position: 2, weight: 9 })));
+  await it("member CANNOT pick for another season", () => assertFails(pick(member, "2025", MEMBER, { position: 2 })));
+  await it("member CANNOT pick as someone else", () => assertFails(pick(member, YEAR, OUTSIDER, { position: 2 })));
+  await it("outsider CANNOT pick in a club they haven't joined", () => assertFails(pick(outsider, YEAR, OUTSIDER, { position: 2 })));
+  await it("member CANNOT write the crowd totals", () =>
+    assertFails(setDoc(doc(member, `groups/${PUB}/seasons/${YEAR}/seasonPicksTotals/current`), { total: 99 })));
+  await it("member CANNOT write the result", () =>
+    assertFails(setDoc(doc(member, `groups/${PUB}/seasons/${YEAR}/seasonPicksResult/current`), { position: 1 })));
+  await it("anyone CAN read the crowd totals", () =>
+    assertSucceeds(getDoc(doc(anon, `groups/${PUB}/seasons/${YEAR}/seasonPicksTotals/current`))));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "config/season"), { current: YEAR, seasonPicksLockAt: Timestamp.fromMillis(Date.now() - 1000) });
+  });
+  await it("member CANNOT change picks after the lock", () => assertFails(pick(member, YEAR, MEMBER, { position: 1 })));
 
   console.log("\nCatch-all");
   await it("member CANNOT read contact_messages", () =>

@@ -27,7 +27,7 @@ interface LockInPickDialogProps {
   /** What the guest picked, in words: "Arsenal to win · 2-1 · Saka to watch". */
   pickSummary: string;
   /** Which card opened it, for the funnel report. */
-  source: "winner" | "score" | "player_to_watch" | "transfer_poll";
+  source: "winner" | "score" | "player_to_watch" | "transfer_poll" | "season_picks";
   /** Defaults to "Lock in your pick". */
   title?: string;
 }

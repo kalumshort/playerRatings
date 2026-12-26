@@ -9,6 +9,7 @@ import {
   Swords,
   Briefcase,
   ArrowLeftRight,
+  Target,
 } from "lucide-react";
 
 /**
@@ -57,6 +58,11 @@ export const getNavItems = (clubSlug, { isAuthed = true } = {}) => {
       text: "Manager Rating",
       icon: <Briefcase size={20} />,
       path: `/${clubSlug}/manager`,
+    },
+    {
+      text: "Season Predictions",
+      icon: <Target size={20} />,
+      path: `/${clubSlug}/predictions`,
     },
     {
       text: "Transfer Talk",

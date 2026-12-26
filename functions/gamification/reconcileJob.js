@@ -7,6 +7,7 @@ const { createMetricsAccumulator, metricsDateKey } = require("./metrics");
 const { addContribution, predictionContribution } = require("./predictionAggregate");
 const { rebuildMatchIds, writeRebuiltAggregates } = require("./predictionStore");
 const { withVerifiedActivity } = require("./liveAggregate");
+const { scorePicks } = require("../seasonPicks/picks");
 const {
   ACTIVITY_SINCE,
   addRatingContribution,
@@ -242,6 +243,11 @@ async function runGamificationReconcile({
     if (uids.size === 0) continue;
     summary.groups++;
 
+    // Season predictions are scored only once the season has a result.
+    const seasonDoc = db.collection("groups").doc(groupId).collection("seasons").doc(seasonKey);
+    const pickResult = (await seasonDoc.collection("seasonPicksResult").doc("current").get()
+      .catch(() => null))?.data() ?? null;
+
     // Every recent club match gets an entry, even with no votes, so a doc whose
     // votes were all withdrawn is still corrected.
     for (const matchId of clubFixtureOrder) {
@@ -334,6 +340,13 @@ async function runGamificationReconcile({
         }
       }
 
+      let seasonPickPoints = 0;
+      if (pickResult) {
+        const pick = await seasonDoc.collection("seasonPicks").doc(uid).get().catch(() => null);
+        seasonPickPoints = scorePicks(pick?.data() ?? null, pickResult).points;
+        predictionPoints += seasonPickPoints;
+      }
+
       // Read from `users/{uid}`, not the cached copy on userProgress: this
       // nightly pass is what makes a rename — or a change of mind about
       // appearing anonymously — actually propagate to the leaderboard.
@@ -369,6 +382,7 @@ async function runGamificationReconcile({
         bestStreak,
         weekXp,
         weekMatches,
+        seasonPickPoints,
         displayName,
       });
       summary.rows++;

@@ -10,12 +10,15 @@ import {
   getGroupBySlugServer,
   getLeagueTableServer,
   getSeasonConfigServer,
+  getSeasonPicksServer,
   getTransferPollsServer,
   isGroupMemberServer,
 } from "@/lib/firebase/firebase-admin-queries";
 import { WRAPPED_SEASON, showWrappedOnHome } from "@/lib/config/wrapped";
 import WrappedHomeCard from "@/components/seo/WrappedHomeCard";
 import TransferTalkCard from "@/components/seo/TransferTalkCard";
+import SeasonPicksCard from "@/components/seo/SeasonPicksCard";
+import { isPicksOpen } from "@/lib/seasonPicks/picks";
 import { isPollOpen } from "@/lib/transfers/polls";
 import { getUserIdFromSession } from "@/lib/auth-server";
 import PrivateGroupPlaceholder from "@/components/ui/PrivateGroupPlaceholder";
@@ -89,9 +92,25 @@ export default async function ClubPage({ params }: Props) {
     getTransferPollsServer(group.id),
   ]);
   const openPolls = polls.filter((poll) => isPollOpen(poll));
-  const transferCard = openPolls.length ? (
-    <TransferTalkCard clubSlug={clubSlug} clubName={group.name} polls={openPolls} />
+  const picksOpen =
+    isPicksOpen(seasonConfig.seasonPicksLockAt) && seasonConfig.current === season;
+  const seasonPicksCard = picksOpen ? (
+    <SeasonPicksCard
+      clubSlug={clubSlug}
+      clubName={group.name}
+      lockAt={seasonConfig.seasonPicksLockAt as number}
+      fans={(await getSeasonPicksServer(group.id, season)).totals.total}
+    />
   ) : null;
+  const transferCard =
+    openPolls.length || seasonPicksCard ? (
+      <>
+        {seasonPicksCard}
+        {openPolls.length ? (
+          <TransferTalkCard clubSlug={clubSlug} clubName={group.name} polls={openPolls} />
+        ) : null}
+      </>
+    ) : null;
 
   const wrappedCard = showWrappedOnHome(seasonConfig.wrappedOpensAt) ? (
     <WrappedHomeCard
