@@ -17,7 +17,8 @@
     "test:loops": "node --experimental-strip-types --no-warnings test/loops.test.mjs",
     "test:integrity": "node --experimental-strip-types --no-warnings test/integrity.test.mjs",
     "test:polish": "node --experimental-strip-types --no-warnings test/polish.test.mjs",
-    "test:mates": "node --experimental-strip-types --no-warnings test/mates.test.mjs"
+    "test:mates": "node --experimental-strip-types --no-warnings test/mates.test.mjs",
+    "test:clubhome": "node --experimental-strip-types --no-warnings test/clubhome.test.mjs"
   },
   "keywords": [],
   "author": "",

@@ -55,7 +55,12 @@ export default function FixtureClientWrapper({
   // 2. DATA MERGING STRATEGY
   // Use the live fixture from Redux if it exists (real-time),
   // otherwise fallback to initialFixture (Server Side Props)
-  const fixture = liveFixture || initialFixture;
+  // Spread, not ||: the store's copy can be a trimmed one from the club home's
+  // server seed, and the page's own server read has the fields it dropped.
+  const fixture = useMemo(
+    () => (liveFixture ? { ...initialFixture, ...liveFixture } : initialFixture),
+    [liveFixture, initialFixture],
+  );
 
   // Seed the store from the server props DURING render, not in an effect.
   // In an effect, the first render (and so the server HTML) had no

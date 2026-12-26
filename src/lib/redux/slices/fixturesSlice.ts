@@ -19,6 +19,8 @@ interface FixturesState {
       [year: string]: any[];
     };
   };
+  /** `${clubId}_${year}` buckets holding a trimmed server seed. */
+  slim: Record<string, true>;
   loading: boolean;
   loaded: boolean;
   error: string | null;
@@ -26,6 +28,7 @@ interface FixturesState {
 
 const initialState: FixturesState = {
   byClubId: {},
+  slim: {},
   loading: false,
   loaded: false,
   error: null,
@@ -91,11 +94,13 @@ const fixturesSlice = createSlice({
   reducers: {
     setInitialFixtures(
       state,
-      action: PayloadAction<{ clubId: string; year: string; fixtures: any[] }>,
+      action: PayloadAction<{ clubId: string; year: string; fixtures: any[]; slim?: boolean }>,
     ) {
-      const { clubId, year, fixtures } = action.payload;
+      const { clubId, year, fixtures, slim } = action.payload;
       if (!state.byClubId[clubId]) state.byClubId[clubId] = {};
       state.byClubId[clubId][year] = fixtures;
+      // A trimmed server seed: DataInitializer still fetches the full list.
+      if (slim) state.slim[`${clubId}_${year}`] = true;
       state.loaded = true;
     },
 
@@ -140,7 +145,11 @@ const fixturesSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchFixtures.pending, (state) => {
+      .addCase(fetchFixtures.pending, (state, action) => {
+        // Upgrading a server seed to the full list happens in the background:
+        // the page already has something to show, so no skeleton.
+        const { clubId, currentYear } = action.meta.arg;
+        if (state.byClubId[clubId]?.[currentYear]) return;
         state.loading = true;
         state.loaded = false;
         state.error = null;
@@ -149,6 +158,7 @@ const fixturesSlice = createSlice({
         const { clubId, year, fixtures } = action.payload;
         if (!state.byClubId[clubId]) state.byClubId[clubId] = {};
         state.byClubId[clubId][year] = fixtures;
+        delete state.slim[`${clubId}_${year}`];
         state.loading = false;
         state.loaded = true;
       })

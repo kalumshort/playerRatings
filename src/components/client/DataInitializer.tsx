@@ -43,7 +43,10 @@ export default function DataInitializer({
   // 1. Guarded selectors: Ensure we don't try to access nested state if IDs are missing
   const hasFixtures = useSelector(
     (state: RootState) =>
-      clubId && currentYear && !!state.fixtures.byClubId[clubId]?.[currentYear],
+      clubId &&
+      currentYear &&
+      !!state.fixtures.byClubId[clubId]?.[currentYear] &&
+      !state.fixtures.slim?.[`${clubId}_${currentYear}`],
   );
   const hasSquad = useSelector(
     (state: RootState) =>

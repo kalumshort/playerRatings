@@ -1,9 +1,12 @@
 "use client";
 
+
+import dynamic from "next/dynamic";
 import React, { useMemo } from "react";
 import { Box, Stack, Typography, alpha, useTheme } from "@mui/material";
 
-import MoodAreaChart from "../FanMoodSelector/MoodAreaChart";
+// Loaded on demand: recharts is the heaviest library in the bundle.
+const MoodAreaChart = dynamic(() => import("../FanMoodSelector/MoodAreaChart"), { ssr: false });
 import { getStatus } from "../FanMoodSelector/moodConfig";
 import { biggestMoodSwing, finalMood } from "@/lib/live/matchStory";
 

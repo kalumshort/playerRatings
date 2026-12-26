@@ -1,5 +1,7 @@
 "use client";
 
+
+import dynamic from "next/dynamic";
 import React, { useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import {
@@ -32,7 +34,8 @@ import { formatSeason } from "@/lib/config/season";
 import { selectPreviousFixtures } from "@/lib/redux/selectors/fixturesSelectors";
 import { selectPlayerRatingsById } from "@/lib/redux/selectors/ratingsSelectors";
 import { selectSeasonSquadData } from "@/lib/redux/selectors/squadSelectors";
-import PlayerRatingsLineGraph from "./PlayerPageRatingsGraph";
+// Loaded on demand: recharts is the heaviest library in the bundle.
+const PlayerRatingsLineGraph = dynamic(() => import("./PlayerPageRatingsGraph"), { ssr: false });
 import { getRatingTextSx } from "@/lib/utils/football-logic";
 
 export default function PlayerPageClient({

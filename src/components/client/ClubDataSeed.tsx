@@ -5,6 +5,7 @@ import { useDispatch } from "react-redux";
 
 import type { AppDispatch } from "@/lib/redux/store";
 import { fetchTeamSquad } from "@/lib/redux/slices/squadSlice";
+import { setInitialFixtures } from "@/lib/redux/slices/fixturesSlice";
 import { fetchAllPlayersSeasonOverallRating } from "@/lib/redux/actions/ratingsActions";
 
 /**
@@ -19,12 +20,15 @@ export default function ClubDataSeed({
   season,
   squad,
   seasonRatings,
+  fixtures,
 }: {
   clubId: string;
   groupId: string;
   season: string;
   squad?: any;
   seasonRatings?: Record<string, any> | null;
+  /** A trimmed list (slimFixtures); the full one is fetched after hydration. */
+  fixtures?: any[] | null;
 }) {
   const dispatch = useDispatch<AppDispatch>();
   const seeded = useRef(false);
@@ -39,6 +43,9 @@ export default function ClubDataSeed({
           { squadId: clubId, currentYear: season },
         ),
       );
+    }
+    if (fixtures) {
+      dispatch(setInitialFixtures({ clubId, year: season, fixtures, slim: true }));
     }
     if (seasonRatings) {
       dispatch(

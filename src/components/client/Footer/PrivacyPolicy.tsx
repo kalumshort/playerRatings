@@ -160,6 +160,14 @@ export default function PrivacyPolicyPage() {
           management, calculating aggregate &quot;Fan Consensus&quot; scores,
           and preventing vote manipulation.
         </Paragraph>
+        <Paragraph>
+          <strong>Aggregate fan data.</strong> We publish, and may license to
+          media and other organisations, aggregate figures built from many
+          fans&apos; votes (for example, &quot;Arsenal fans rate the manager
+          7.4 from 212 votes&quot;). These never include your name, email,
+          account ID or any individual vote, and are only published once enough
+          fans have voted that no one person&apos;s vote can be picked out.
+        </Paragraph>
 
         {/* 4. Cookies & Analytics */}
         <SectionHeader>4. Cookies &amp; Analytics</SectionHeader>

@@ -7,6 +7,9 @@ import { notFound } from "next/navigation";
 import GroupHomeClient from "@/components/client/GroupHomeClient";
 import {
   getClubCompetitionsServer,
+  getClubHomeFixturesServer,
+  getSeasonPlayerRatingsServer,
+  getSeasonSquadServer,
   getGroupBySlugServer,
   getLeagueTableServer,
   getSeasonConfigServer,
@@ -24,6 +27,7 @@ import { getUserIdFromSession } from "@/lib/auth-server";
 import PrivateGroupPlaceholder from "@/components/ui/PrivateGroupPlaceholder";
 import MiniLeagueTable from "@/components/client/Table/MiniLeagueTable";
 import JsonLd from "@/components/seo/JsonLd";
+import ClubDataSeed from "@/components/client/ClubDataSeed";
 import { breadcrumbJsonLd, sportsTeamJsonLd } from "@/lib/seo/jsonLd";
 import { archivedClubSeason, resolveSeason } from "@/lib/config/season";
 
@@ -86,10 +90,16 @@ export default async function ClubPage({ params }: Props) {
   // client component because standings are a server read; everything else on
   // this page comes from Redux via the layout's initializer.
   const season = resolveSeason(undefined, archivedClubSeason(group));
-  const [leagueSummary, seasonConfig, polls] = await Promise.all([
+  const clubId = String(group.groupClubId ?? group.id);
+  // Seeded into the store during render, so the home's fixture cards are in
+  // the server HTML instead of a skeleton.
+  const [leagueSummary, seasonConfig, polls, fixtures, squad, seasonRatings] = await Promise.all([
     buildLeagueSummary(group.groupClubId, clubSlug, season),
     getSeasonConfigServer(),
     getTransferPollsServer(group.id),
+    getClubHomeFixturesServer(clubId, season),
+    getSeasonSquadServer(clubId, season),
+    getSeasonPlayerRatingsServer(group.id, season),
   ]);
   const openPolls = polls.filter((poll) => isPollOpen(poll));
   const picksOpen =
@@ -136,6 +146,14 @@ export default async function ClubPage({ params }: Props) {
             { name: group.name, path: `/${clubSlug}` },
           ]),
         ]}
+      />
+      <ClubDataSeed
+        clubId={clubId}
+        groupId={group.id}
+        season={season}
+        fixtures={fixtures.length ? fixtures : null}
+        squad={squad}
+        seasonRatings={seasonRatings}
       />
       <GroupHomeClient
         groupId={group.id}

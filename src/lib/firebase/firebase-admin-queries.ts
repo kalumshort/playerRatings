@@ -32,6 +32,7 @@ import { summariseSeason, type CompetitionRecord } from "@/lib/utils/football-lo
 import { competitionById } from "@/lib/config/competitions";
 import { buildManagerSeasons, type ManagerSeason } from "@/lib/manager/approval";
 import { sortPolls, type TransferPoll } from "@/lib/transfers/polls";
+import { slimFixtures } from "@/lib/seo/slimFixtures";
 import {
   EMPTY_TOTALS,
   type SeasonPicksResult,
@@ -1453,6 +1454,19 @@ export const getSeasonPicksServer = cache((groupId: string, season: string) =>
       }
     },
     ["season-picks", String(groupId), String(season)],
+    { revalidate: 60 },
+  )(),
+);
+
+/**
+ * The club home's server seed: the club's fixtures trimmed by slimFixtures.
+ * Cached for a minute; the live listener and the client's full fetch take
+ * over after hydration.
+ */
+export const getClubHomeFixturesServer = cache((clubId: string, season: string) =>
+  unstable_cache(
+    async () => slimFixtures(await getFixturesByClubServer(String(clubId), String(season))),
+    ["club-home-fixtures", String(clubId), String(season)],
     { revalidate: 60 },
   )(),
 );

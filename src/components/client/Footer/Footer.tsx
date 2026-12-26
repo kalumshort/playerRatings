@@ -147,6 +147,12 @@ const Footer = ({ clubs = [] }: { clubs?: FooterClub[] }) => {
               <MuiLink component={Link} href="/private-clubs" sx={linkStyle}>
                 Private Clubs
               </MuiLink>
+              <MuiLink component={Link} href="/mates" sx={linkStyle}>
+                Mates Leagues
+              </MuiLink>
+              <MuiLink component={Link} href="/data" sx={linkStyle}>
+                Data &amp; Press
+              </MuiLink>
             </Stack>
           </Grid>
 

@@ -1,5 +1,7 @@
 "use client";
 
+
+import dynamic from "next/dynamic";
 import { Avatar, Box, Stack, Typography, alpha } from "@mui/material";
 import { motion } from "framer-motion";
 import {
@@ -8,7 +10,8 @@ import {
   outfieldHighlights,
 } from "@/lib/homepageShowcase";
 import DemoFrame from "@/components/client/Home/DemoFrame";
-import MoodAreaChart from "@/components/client/Fixture/Components/FanMoodSelector/MoodAreaChart";
+// Loaded on demand: recharts is the heaviest library in the bundle.
+const MoodAreaChart = dynamic(() => import("@/components/client/Fixture/Components/FanMoodSelector/MoodAreaChart"), { ssr: false });
 import { MOODS } from "@/components/client/Fixture/Components/FanMoodSelector/moodConfig";
 
 /**

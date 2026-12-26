@@ -1,5 +1,7 @@
 "use client";
 
+
+import dynamic from "next/dynamic";
 import React, { useEffect, useMemo, useState } from "react";
 import { Box, Button, Divider, Paper, Skeleton, Stack, Typography } from "@mui/material";
 import Link from "next/link";
@@ -13,7 +15,8 @@ import { useAuth } from "@/context/AuthContext";
 import type { LiveStatsDoc, StanceMap } from "@/lib/live/heat";
 import { buildSubVerdicts, hasLiveStory, rateSquad } from "@/lib/live/matchStory";
 
-import MomentumTimeline from "./MomentumTimeline";
+// Loaded on demand: recharts is the heaviest library in the bundle.
+const MomentumTimeline = dynamic(() => import("./MomentumTimeline"), { ssr: false });
 import HeatXI, { type SquadLookup } from "./HeatXI";
 import SubVerdicts from "./SubVerdicts";
 import MoodArc from "./MoodArc";

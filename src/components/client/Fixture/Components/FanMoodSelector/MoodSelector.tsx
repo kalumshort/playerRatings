@@ -1,5 +1,7 @@
 "use client";
 
+
+import dynamic from "next/dynamic";
 import React, { useEffect, useState, useMemo } from "react";
 import {
   Box,
@@ -19,7 +21,8 @@ import { toast } from "sonner";
 // Components
 
 import { handleFixtureMood } from "@/lib/firebase/client-actions";
-import MoodAreaChart from "./MoodAreaChart";
+// Loaded on demand: recharts is the heaviest library in the bundle.
+const MoodAreaChart = dynamic(() => import("./MoodAreaChart"), { ssr: false });
 import { MOODS } from "./moodConfig";
 import ParticleOverlay from "./ParticleOverlay";
 import { useClubView } from "@/context/ClubViewProvider";
