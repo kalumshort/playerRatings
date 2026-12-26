@@ -22,11 +22,14 @@ interface LockInPickDialogProps {
   open: boolean;
   onClose: () => void;
   group: { id: string; name: string };
+  /** The fixture, or the poll id for a transfer poll. */
   matchId: string;
   /** What the guest picked, in words: "Arsenal to win · 2-1 · Saka to watch". */
   pickSummary: string;
   /** Which card opened it, for the funnel report. */
-  source: "winner" | "score" | "player_to_watch";
+  source: "winner" | "score" | "player_to_watch" | "transfer_poll";
+  /** Defaults to "Lock in your pick". */
+  title?: string;
 }
 
 /**
@@ -43,6 +46,7 @@ export default function LockInPickDialog({
   matchId,
   pickSummary,
   source,
+  title = "Lock in your pick",
 }: LockInPickDialogProps) {
   const theme = useTheme();
   const router = useRouter();
@@ -82,7 +86,7 @@ export default function LockInPickDialog({
       <DialogTitle sx={{ pb: 1 }}>
         <Box display="flex" justifyContent="space-between" alignItems="center">
           <Typography variant="h6" fontWeight="bold">
-            Lock in your pick
+            {title}
           </Typography>
           <IconButton onClick={onClose} size="small" aria-label="Close">
             <CloseIcon />

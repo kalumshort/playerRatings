@@ -168,6 +168,7 @@ export type AnalyticsEvent =
   | "predict_winner"
   | "predict_motm"
   | "submit_lineup"
+  | "transfer_vote"
   // Auth & onboarding
   | "sign_up"
   | "login"

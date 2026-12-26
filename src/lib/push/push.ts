@@ -31,7 +31,8 @@ export type NotificationPrefKey =
   | "ratingsOpen"
   | "fullTime"
   | "result"
-  | "wrapped";
+  | "wrapped"
+  | "transfers";
 
 export const NOTIFICATION_TYPES: {
   key: NotificationPrefKey;
@@ -67,6 +68,11 @@ export const NOTIFICATION_TYPES: {
     key: "wrapped",
     label: "Season Wrapped",
     detail: "Once a season, on the final day: your season in numbers.",
+  },
+  {
+    key: "transfers",
+    label: "New signings",
+    detail: "The morning after your club signs someone, so you can rate the deal.",
   },
 ];
 

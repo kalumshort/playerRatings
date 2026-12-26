@@ -10,10 +10,13 @@ import {
   getGroupBySlugServer,
   getLeagueTableServer,
   getSeasonConfigServer,
+  getTransferPollsServer,
   isGroupMemberServer,
 } from "@/lib/firebase/firebase-admin-queries";
 import { WRAPPED_SEASON, showWrappedOnHome } from "@/lib/config/wrapped";
 import WrappedHomeCard from "@/components/seo/WrappedHomeCard";
+import TransferTalkCard from "@/components/seo/TransferTalkCard";
+import { isPollOpen } from "@/lib/transfers/polls";
 import { getUserIdFromSession } from "@/lib/auth-server";
 import PrivateGroupPlaceholder from "@/components/ui/PrivateGroupPlaceholder";
 import MiniLeagueTable from "@/components/client/Table/MiniLeagueTable";
@@ -80,10 +83,15 @@ export default async function ClubPage({ params }: Props) {
   // client component because standings are a server read; everything else on
   // this page comes from Redux via the layout's initializer.
   const season = resolveSeason(undefined, archivedClubSeason(group));
-  const [leagueSummary, seasonConfig] = await Promise.all([
+  const [leagueSummary, seasonConfig, polls] = await Promise.all([
     buildLeagueSummary(group.groupClubId, clubSlug, season),
     getSeasonConfigServer(),
+    getTransferPollsServer(group.id),
   ]);
+  const openPolls = polls.filter((poll) => isPollOpen(poll));
+  const transferCard = openPolls.length ? (
+    <TransferTalkCard clubSlug={clubSlug} clubName={group.name} polls={openPolls} />
+  ) : null;
 
   const wrappedCard = showWrappedOnHome(seasonConfig.wrappedOpensAt) ? (
     <WrappedHomeCard
@@ -114,6 +122,7 @@ export default async function ClubPage({ params }: Props) {
         groupId={group.id}
         leagueSummary={leagueSummary}
         wrappedCard={wrappedCard}
+        transferCard={transferCard}
       />
     </>
   );

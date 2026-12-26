@@ -20,6 +20,8 @@ import {
   deleteDoc,
   writeBatch,
   increment,
+  serverTimestamp,
+  Timestamp,
 } from "firebase/firestore";
 import { readFileSync } from "node:fs";
 
@@ -153,6 +155,13 @@ async function main() {
       clubs: [{ teamId: "33", name: "Public FC", slug: "pub" }],
     });
     await setDoc(doc(db, `leagues/season/${YEAR}/39`), { name: "Premier League" });
+    const later = Timestamp.fromMillis(Date.now() + 86400000);
+    const earlier = Timestamp.fromMillis(Date.now() - 86400000);
+    await setDoc(doc(db, `groups/${PUB}/polls/rate1`), { kind: "rate", closesAt: later, closed: false, totalVotes: 0 });
+    await setDoc(doc(db, `groups/${PUB}/polls/sign1`), { kind: "sign", closesAt: later, closed: false, totalVotes: 0 });
+    await setDoc(doc(db, `groups/${PUB}/polls/expired`), { kind: "sign", closesAt: earlier, closed: false });
+    await setDoc(doc(db, `groups/${PUB}/polls/shut`), { kind: "sign", closesAt: later, closed: true });
+    await setDoc(doc(db, `groups/${PRIV}/polls/priv1`), { kind: "sign", closesAt: later, closed: false });
     await setDoc(doc(db, `leagues/season/${YEAR}/39/table/current`), {
       groups: [{ name: "Premier League", rows: [] }],
     });
@@ -566,6 +575,35 @@ async function main() {
         { merge: true },
       ),
     ));
+
+  console.log("\nTransfer polls");
+  const vote = (db, gid, pid, uid, value, extra = {}) =>
+    setDoc(doc(db, `groups/${gid}/polls/${pid}/votes/${uid}`), { value, updatedAt: serverTimestamp(), ...extra });
+  await it("anyone CAN read a public club's poll", () =>
+    assertSucceeds(getDoc(doc(anon, `groups/${PUB}/polls/rate1`))));
+  await it("outsider CANNOT read a private club's poll", () =>
+    assertFails(getDoc(doc(outsider, `groups/${PRIV}/polls/priv1`))));
+  await it("member CANNOT write poll totals", () =>
+    assertFails(setDoc(doc(member, `groups/${PUB}/polls/rate1`), { totalVotes: 999 }, { merge: true })));
+  await it("member CAN rate a signing 1-10", () => assertSucceeds(vote(member, PUB, "rate1", MEMBER, 8)));
+  await it("member CAN change their rating", () => assertSucceeds(vote(member, PUB, "rate1", MEMBER, 6)));
+  await it("member CANNOT rate 11", () => assertFails(vote(member, PUB, "rate1", MEMBER, 11)));
+  await it("member CANNOT rate 7.5", () => assertFails(vote(member, PUB, "rate1", MEMBER, 7.5)));
+  await it("member CANNOT give a choice on a rate poll", () => assertFails(vote(member, PUB, "rate1", MEMBER, "yes")));
+  await it("member CAN vote maybe on a sign poll", () => assertSucceeds(vote(member, PUB, "sign1", MEMBER, "maybe")));
+  await it("member CANNOT add extra fields to a vote", () => assertFails(vote(member, PUB, "sign1", MEMBER, "yes", { weight: 100 })));
+  await it("member CANNOT vote as someone else", () => assertFails(vote(member, PUB, "sign1", OUTSIDER, "yes")));
+  await it("member CANNOT vote on an expired poll", () => assertFails(vote(member, PUB, "expired", MEMBER, "yes")));
+  await it("member CANNOT vote on a closed poll", () => assertFails(vote(member, PUB, "shut", MEMBER, "yes")));
+  await it("member CANNOT vote on a poll that doesn't exist", () => assertFails(vote(member, PUB, "nope", MEMBER, "yes")));
+  await it("outsider CANNOT vote in a public club they haven't joined", () => assertFails(vote(outsider, PUB, "sign1", OUTSIDER, "yes")));
+  await it("private-club admin CAN vote", () => assertSucceeds(vote(admin, PRIV, "priv1", ADMIN, "no")));
+  await it("member CANNOT delete their vote", () =>
+    assertFails(deleteDoc(doc(member, `groups/${PUB}/polls/sign1/votes/${MEMBER}`))));
+  await it("member CAN read their own vote", () =>
+    assertSucceeds(getDoc(doc(member, `groups/${PUB}/polls/sign1/votes/${MEMBER}`))));
+  await it("member CANNOT read another fan's vote", () =>
+    assertFails(getDoc(doc(member, `groups/${PRIV}/polls/priv1/votes/${ADMIN}`))));
 
   console.log("\nCatch-all");
   await it("member CANNOT read contact_messages", () =>

@@ -19,6 +19,7 @@ const {
   addMemberToGroup,
   removeMemberFromGroup,
   queueOldMembershipCleanup,
+  fetchFootballApi,
 } = require("./helperFunctions");
 const { runUpdateJob } = require("./updateJob");
 const { currentSeason } = require("./seasonConfig");
@@ -37,6 +38,14 @@ const { computeMatchXp } = require("./gamification/computeMatchXp");
 const { applyXpDelta } = require("./gamification/progressStore");
 const { applyPredictionDelta } = require("./gamification/predictionStore");
 const { runGamificationReconcile } = require("./gamification/reconcileJob");
+const {
+  applyPollVote,
+  createAdminPoll,
+  rebuildPollTallies,
+  syncTransferPolls,
+  pollRef,
+} = require("./transfers/pollStore");
+const { cleanPollInput } = require("./transfers/polls");
 const {
   processMatchMilestones,
   processClosingSoon,
@@ -287,6 +296,15 @@ exports.reconcileGamification = onSchedule(
         logger,
       });
       logger.info("[gamification] reconcile complete", summary);
+
+      // Transfer poll totals, recounted from the votes. Its own try: a failure
+      // here shouldn't mark the XP reconcile as failed.
+      try {
+        const fixed = await rebuildPollTallies({ db });
+        logger.info(`[transfers] poll tallies fixed: ${fixed}`);
+      } catch (error) {
+        logger.error("[transfers] poll rebuild failed:", error.message);
+      }
     } catch (error) {
       logger.error("[gamification] reconcile failed:", error.message, error);
       throw error;
@@ -542,6 +560,106 @@ exports.scheduledWrappedPush = onSchedule(
   },
   async () => {
     await processWrappedLaunch(db, Date.now(), logger);
+  },
+);
+
+// --- TRANSFER POLLS ---------------------------------------------------------
+// One vote doc per fan per poll; this turns each change into increments on the
+// poll doc, which only the server writes. Never rethrown, for the same reason
+// as onUserMatchWrite: a retry would count the vote twice, and the nightly
+// reconcile recounts recent polls from source.
+exports.onPollVoteWrite = onDocumentWritten(
+  {
+    document: "groups/{groupId}/polls/{pollId}/votes/{uid}",
+    maxInstances: MAX_INSTANCES,
+    memory: "256MiB",
+    timeoutSeconds: 60,
+  },
+  async (event) => {
+    const { uid, groupId, pollId } = event.params;
+    try {
+      await applyPollVote({
+        db,
+        uid,
+        groupId,
+        pollId,
+        before: event.data?.before?.data() ?? null,
+        after: event.data?.after?.data() ?? null,
+      });
+    } catch (error) {
+      logger.error("[transfers] vote not counted", { uid, groupId, pollId, error: error.message });
+    }
+  },
+);
+
+// New signings become "rate the signing" polls, and notable departures "good
+// business?" polls. 20 API calls a day, one per club.
+exports.syncTransfers = onSchedule(
+  {
+    schedule: "every day 08:00",
+    timeZone: "Europe/London",
+    timeoutSeconds: 300,
+    memory: "256MiB",
+    secrets: [FOOTBALL_API_KEY],
+  },
+  async () => {
+    const season = await currentSeason(db, { logger });
+    await syncTransferPolls({
+      db,
+      season,
+      logger,
+      fetchTransfers: (team) => fetchFootballApi("transfers", { team }, { allowEmpty: true }),
+    });
+  },
+);
+
+/**
+ * Admin: a poll for one or more clubs, usually "should we sign him?".
+ * data: { groupIds: string[], kind, playerName, otherClubName?, playerId?,
+ * fee?, days? }.
+ */
+exports.createTransferPoll = onCall(
+  { maxInstances: 1 },
+  async (request) => {
+    assertAdmin(request.auth?.uid);
+    let input;
+    try {
+      input = cleanPollInput(request.data);
+    } catch (error) {
+      throw new HttpsError("invalid-argument", error.message);
+    }
+    const groupIds = Array.isArray(request.data?.groupIds) ?
+      [...new Set(request.data.groupIds.map(String))].filter((id) => /^[\w-]{1,64}$/.test(id)) :
+      [];
+    if (groupIds.length === 0 || groupIds.length > 20) {
+      throw new HttpsError("invalid-argument", "Give between 1 and 20 groupIds.");
+    }
+    const season = String(await currentSeason(db, { logger }));
+    const created = [];
+    for (const groupId of groupIds) {
+      const group = await db.collection("groups").doc(groupId).get();
+      if (!group.exists) throw new HttpsError("not-found", `No group ${groupId}.`);
+      created.push({ groupId, pollId: await createAdminPoll({ db, groupId, input, season }) });
+    }
+    logger.info("[transfers] admin poll created", { created, kind: input.kind });
+    return { created };
+  },
+);
+
+/** Admin: closes a poll early (or reopens it with { closed: false }). */
+exports.closeTransferPoll = onCall(
+  { maxInstances: 1 },
+  async (request) => {
+    assertAdmin(request.auth?.uid);
+    const groupId = String(request.data?.groupId ?? "");
+    const pollId = String(request.data?.pollId ?? "");
+    if (!/^[\w-]{1,64}$/.test(groupId) || !/^[\w-]{1,80}$/.test(pollId)) {
+      throw new HttpsError("invalid-argument", "groupId and pollId are required.");
+    }
+    const ref = pollRef(db, groupId, pollId);
+    if (!(await ref.get()).exists) throw new HttpsError("not-found", "No such poll.");
+    await ref.update({ closed: request.data?.closed !== false });
+    return { success: true };
   },
 );
 

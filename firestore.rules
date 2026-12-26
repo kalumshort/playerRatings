@@ -124,6 +124,19 @@ service cloud.firestore {
       );
     }
 
+    // A vote on an open poll: { value, updatedAt } and nothing else.
+    function isValidPollVote(poll) {
+      let v = request.resource.data.get('value', null);
+      return poll != null
+        && poll.data.get('closed', false) != true
+        && request.time < poll.data.closesAt
+        && request.resource.data.keys().hasOnly(['value', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && (poll.data.kind == 'rate'
+              ? (v is int && v >= 1 && v <= 10)
+              : v in ['yes', 'maybe', 'no']);
+    }
+
     // =========================================================
     // 2. COLLECTION RULES
     // =========================================================
@@ -133,6 +146,25 @@ service cloud.firestore {
     match /groups/{groupId} {
       allow read: if canReadGroup(groupId);
       allow write: if isGroupOwner(groupId);
+
+      // TRANSFER POLLS
+      // The poll and its totals are server-written: the syncTransfers job and
+      // admin callables create them, and onPollVoteWrite counts each vote.
+      // A fan writes only their own vote doc, while the poll is open, with a
+      // value the poll's kind accepts (keep in step with functions/transfers/
+      // polls.js). One doc per fan is what makes it one vote each.
+      match /polls/{pollId} {
+        allow read: if canReadGroup(groupId);
+        allow write: if false;
+
+        match /votes/{userId} {
+          allow read: if isOwner(userId);
+          allow delete: if false;
+          allow create, update: if isOwner(userId)
+            && canWriteGroup(groupId)
+            && isValidPollVote(get(/databases/$(database)/documents/groups/$(groupId)/polls/$(pollId)));
+        }
+      }
 
       match /seasons/{seasonId} {
         allow read: if canReadGroup(groupId);
@@ -364,6 +396,8 @@ service cloud.firestore {
     //    players/{p}                    3 exists         = 3
     //    users/... (isOwner)                             = 0
     //                                             total   11 of 20
+    //
+    //  poll vote (1 write)   3 exists + 1 get           = 4 of 20
     //
     //  MOTM batch (2 writes, worst case)
     //    playerRatings/{m}              3 exists + 1 get = 4

@@ -31,6 +31,7 @@ import {
 import { summariseSeason, type CompetitionRecord } from "@/lib/utils/football-logic";
 import { competitionById } from "@/lib/config/competitions";
 import { buildManagerSeasons, type ManagerSeason } from "@/lib/manager/approval";
+import { sortPolls, type TransferPoll } from "@/lib/transfers/polls";
 
 /**
  * Builds the directory straight from `groups`, for the window between deploying
@@ -1350,3 +1351,57 @@ export const getSeasonConfigServer = cache(() =>
     { revalidate: 600 },
   )(),
 );
+
+/**
+ * A club's transfer polls, newest first: open ones and those closed in the
+ * last 60 days. Cached for a minute; the vote card listens to its own poll
+ * live, so the cached totals only need to be close. Never throws.
+ */
+export const getTransferPollsServer = cache((groupId: string) =>
+  unstable_cache(
+    async (): Promise<TransferPoll[]> => {
+      try {
+        const since = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+        const snap = await adminDb
+          .collection("groups")
+          .doc(String(groupId))
+          .collection("polls")
+          .where("createdAt", ">=", since)
+          .orderBy("createdAt", "desc")
+          .limit(30)
+          .get();
+        return sortPolls(snap.docs.map((doc) => toTransferPoll(groupId, doc.id, doc.data())));
+      } catch (error) {
+        console.error("❌ Transfer polls read failed:", error);
+        return [];
+      }
+    },
+    ["transfer-polls", String(groupId)],
+    { revalidate: 60 },
+  )(),
+);
+
+function toTransferPoll(groupId: string, id: string, data: Record<string, any>): TransferPoll {
+  const millis = (v: any) => (typeof v?.toMillis === "function" ? v.toMillis() : Number(v) || 0);
+  return {
+    id,
+    groupId: String(groupId),
+    kind: data.kind,
+    playerId: data.playerId ?? null,
+    playerName: String(data.playerName ?? ""),
+    date: String(data.date ?? ""),
+    fee: data.fee ?? null,
+    otherClub: {
+      id: data.otherClub?.id ?? null,
+      name: data.otherClub?.name ?? null,
+      logo: data.otherClub?.logo ?? null,
+    },
+    source: data.source === "admin" ? "admin" : "feed",
+    totalVotes: Number(data.totalVotes) || 0,
+    scoreSum: Number(data.scoreSum) || 0,
+    tally: data.tally ?? {},
+    closed: data.closed === true,
+    createdAt: millis(data.createdAt),
+    closesAt: millis(data.closesAt),
+  };
+}
