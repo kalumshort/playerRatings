@@ -73,7 +73,7 @@ function DrawerBody({ onClose }: { onClose: () => void }) {
   const theme = useTheme();
   const router = useRouter();
   const { user, signOut } = useAuth();
-  const { clubSlug } = useParams();
+  const { clubSlug } = useParams<{ clubSlug?: string }>();
   const { userData } = useUserData();
 
   const navItems = getNavItems(clubSlug, { isAuthed: Boolean(user) });

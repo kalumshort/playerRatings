@@ -97,7 +97,7 @@ export default function PlayerRatingsCardStack({
     players.forEach((p: any) => {
       const stats = matchRatings[String(p.id)];
       out[String(p.id)] = stats?.totalSubmits
-        ? (stats.totalRating / stats.totalSubmits).toFixed(1)
+        ? ((Number(stats.totalRating) || 0) / stats.totalSubmits).toFixed(1)
         : null;
     });
     return out;

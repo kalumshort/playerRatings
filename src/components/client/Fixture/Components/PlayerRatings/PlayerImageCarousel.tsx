@@ -163,7 +163,7 @@ export default function PlayerImageCarousel({
                 currentIndex={currentIndex}
                 onSelect={onSelect}
                 usersMatchPlayerRatings={usersMatchPlayerRatings}
-                storedUsersMatchMOTM={storedUsersMatchMOTM}
+                storedUsersMatchMOTM={storedUsersMatchMOTM ?? null}
               />
 
               {/* Optional: Tiny MOTM icon overlaying the thumbnail in carousel */}

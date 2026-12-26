@@ -10,7 +10,7 @@ import {
 } from "@mui/material";
 import { ChevronRight, Settings } from "lucide-react";
 
-export default function GroupListItem({ group }) {
+export default function GroupListItem({ group }: { group: any }) {
   return (
     <Paper style={{ padding: "20px 10px" }}>
       <ButtonBase

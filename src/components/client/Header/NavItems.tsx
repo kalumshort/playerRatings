@@ -25,7 +25,10 @@ import {
  * "11Votes Home" entry would be a link that appears to go somewhere else and
  * doesn't.
  */
-export const getNavItems = (clubSlug, { isAuthed = true } = {}) => {
+export const getNavItems = (
+  clubSlug: string | null | undefined,
+  { isAuthed = true }: { isAuthed?: boolean } = {},
+) => {
   if (!clubSlug) {
     return [
       { text: "Home", icon: <Home size={20} />, path: `/` },

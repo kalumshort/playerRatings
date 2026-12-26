@@ -14,7 +14,13 @@ import PendingPicksReplayer from "@/components/client/Listeners/PendingPicksRepl
 import DisplayNamePrompt from "@/components/client/Auth/DisplayNamePrompt";
 import PushPrompt from "@/components/client/Widgets/PushPrompt";
 
-export default async function ClubLayout({ children, params }) {
+export default async function ClubLayout({
+  children,
+  params,
+}: {
+  children: React.ReactNode;
+  params: Promise<{ clubSlug: string }>;
+}) {
   const { clubSlug } = await params;
 
   // 1. Auth & Base Data

@@ -280,7 +280,7 @@ export default function Lineup({
           }}
         >
           <AnimatePresence initial={false}>
-            {finalSubsList.map((sub) => (
+            {finalSubsList.map((sub: any) => (
               <Box
                 component={motion.div}
                 key={sub.player.id}

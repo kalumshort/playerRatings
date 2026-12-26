@@ -275,7 +275,7 @@ export default function LineupPlayer({
   if (!player) return null;
 
   const ring: string | null = heat ? tierColor(heat.tier, theme.palette.heat) : null;
-  const glow = heat ? HEAT_TIERS[heat.tier].glow : 0;
+  const glow = heat ? HEAT_TIERS[heat.tier as keyof typeof HEAT_TIERS].glow : 0;
 
   const content = (
     <>

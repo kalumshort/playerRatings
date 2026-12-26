@@ -64,7 +64,9 @@ const {
   processMatchMilestones,
   processClosingSoon,
   processResult,
+  sendTo,
 } = require("./notifications/notify");
+const { recordPollerCycle } = require("./ops/pollerHealth");
 const {
   CLOSING_SOON_MIN_SECONDS,
   CLOSING_SOON_MAX_SECONDS,
@@ -373,6 +375,13 @@ exports.scheduledLiveMatchUpdate = onSchedule(
     secrets: [FOOTBALL_API_KEY],
   },
   async (event) => {
+    // Health tracking (ops/livePoller): admins get a push after repeated
+    // failed cycles, and another on recovery.
+    const health = {
+      notify: (uids, message) => sendTo(db, uids, message, logger),
+      adminUids: ADMIN_UIDS,
+      logger,
+    };
     try {
       const now = Math.floor(Date.now() / 1000); // Current Unix Timestamp
       const season = await currentSeason(db, { logger });
@@ -521,9 +530,11 @@ exports.scheduledLiveMatchUpdate = onSchedule(
           ),
       );
 
+      await recordPollerCycle(db, { ok: true }, health);
       logger.info("Live update cycle completed.");
     } catch (error) {
       logger.error("Error in scheduledLiveMatchUpdate:", error);
+      await recordPollerCycle(db, { ok: false, error: error?.message }, health);
       throw error;
     }
   },

@@ -306,7 +306,7 @@ export default function PlayerRatings({
         currentYear={currentYear}
         usersMatchPlayerRatings={usersMatchData?.players}
         storedUsersMatchMOTM={storedMotmId}
-        userId={userId}
+        userId={userId ?? ""}
         setStoredMotmId={handleSelectMotm}
         storedMotmId={storedMotmId}
         skipped={skipped}

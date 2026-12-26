@@ -170,7 +170,7 @@ export default function RatingLineup({
     // Keyed lookup, not .find() — this threw outright when the slot held the
     // object shape. The totalSubmits guard avoids NaN/Infinity on a zero-submit row.
     const stats = matchRatings?.[pId];
-    return stats?.totalSubmits ? stats.totalRating / stats.totalSubmits : null;
+    return stats?.totalSubmits ? (Number(stats.totalRating) || 0) / stats.totalSubmits : null;
   };
 
   const getRating = (playerId: string | number) =>

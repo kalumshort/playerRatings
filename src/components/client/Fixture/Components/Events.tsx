@@ -115,7 +115,7 @@ export default function Events({ events, groupId, currentYear, fixture }: any) {
     if (!events) return [];
     return [
       "All",
-      ...Array.from(new Set(events.map((item: any) => item.type))),
+      ...Array.from(new Set<string>(events.map((item: any) => String(item.type)))),
     ];
   }, [events]);
 
@@ -127,7 +127,7 @@ export default function Events({ events, groupId, currentYear, fixture }: any) {
   // must not change, but it can genuinely collide (a goal and a VAR-disallowed
   // goal in the same minute are both type "Goal"), so the React key gets a
   // suffix while the Firestore key stays untouched.
-  const keyedEvents = useMemo(() => {
+  const keyedEvents = useMemo((): { event: any; eventKey: string; reactKey: string }[] => {
     const seen = new Map<string, number>();
     return (events ?? []).map((event: any) => {
       const eventKey = getEventKey(event);

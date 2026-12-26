@@ -435,8 +435,8 @@ export default function StadiumSwitcher({
                   YOUR LEAGUE TEAMS
                 </Typography>
 
-                {Object.entries(userData?.leagueTeams || {}).map(
-                  ([leagueId, clubId]: [string, string]) => {
+                {Object.entries((userData?.leagueTeams || {}) as Record<string, string>).map(
+                  ([leagueId, clubId]) => {
                     // Now you have access to both the leagueId string and the clubId string
                     const isActive = userData?.activeGroup === clubId;
                     const clubData: any = groupData?.[clubId];

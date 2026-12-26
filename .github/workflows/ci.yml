@@ -88,9 +88,70 @@ jobs:
       - name: Rating skips, crowd lines, pinned row
         run: npm run test:polish
 
+      - name: League table
+        run: npm run test:table
+
+      - name: Mates leagues
+        run: npm run test:mates
+
+      - name: Club home seeding
+        run: npm run test:clubhome
+
+      - name: Private club plans
+        run: npm run test:clubplans
+
+      - name: Player of the Month and badges
+        run: npm run test:awards
+
+      - name: Both-sides page and embed widget
+        run: npm run test:derby
+
       # Functions lint is deliberately not here: it needs functions/ installed
       # for eslint-config-google, and `firebase deploy` already blocks on it
       # via the predeploy hook. A step that cannot fail the build is noise.
 
       - name: Build
         run: npm run build
+
+  # Cloud Functions and security rules, against the Firestore emulator. Kept
+  # as its own job: it needs functions/ installed, Java for the emulator and
+  # the Firebase CLI, none of which the web build uses.
+  functions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install
+        run: |
+          npm ci
+          npm ci --prefix functions
+          npm install -g firebase-tools
+
+      - name: Functions lint
+        run: npm --prefix functions run lint
+
+      - name: Functions tests (pure and emulator)
+        run: npm --prefix functions test
+
+      - name: Club billing, email and referrals (emulator)
+        run: |
+          npm --prefix functions run test:clubs
+          npm --prefix functions run test:email
+          npm --prefix functions run test:referrals
+          npm --prefix functions run test:poller
+
+      - name: Security rules
+        run: npm run test:rules

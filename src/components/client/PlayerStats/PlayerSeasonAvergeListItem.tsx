@@ -72,7 +72,7 @@ export default function PlayerSeasonAverageListItem({
   // 1. ATOMIC SELECTORS
   // We select the whole maps but immediately pluck the ID to minimize subscription overhead
   const playerStaticData = useSelector(
-    (state: RootState) => selectSeasonSquadData(state)[playerId],
+    (state: RootState) => selectSeasonSquadData(state)?.[playerId],
   );
 
   const playerStats = useSelector(
