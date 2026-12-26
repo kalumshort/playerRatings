@@ -587,6 +587,32 @@ async function main() {
     assertFails(setDoc(doc(outsider, `mateLeagues/L1/members/${OUTSIDER}`), { uid: OUTSIDER })));
   await it("nobody CAN read join codes", () => assertFails(getDoc(doc(member, "mateLeagueCodes/AB3K9Q"))));
 
+  console.log("\nPrivate club plans");
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, `groupUsers/${PRIV}/owners/${OWNER}`), { uid: OWNER, role: "owner" });
+    await setDoc(doc(db, `groups/${PRIV}`), { plan: "free", planStatus: "free", memberLimit: 30 }, { merge: true });
+    await setDoc(doc(db, `groupBilling/${PRIV}`), { customerId: "cus_1" });
+  });
+  await it("owner CAN rename their club", () =>
+    assertSucceeds(setDoc(doc(owner, `groups/${PRIV}`), { name: "Renamed FC" }, { merge: true })));
+  await it("owner CANNOT give their club Pro", () =>
+    assertFails(setDoc(doc(owner, `groups/${PRIV}`), { plan: "pro", planStatus: "active" }, { merge: true })));
+  await it("owner CANNOT raise the member limit", () =>
+    assertFails(setDoc(doc(owner, `groups/${PRIV}`), { memberLimit: 5000 }, { merge: true })));
+  await it("owner CANNOT delete their club", () =>
+    assertFails(deleteDoc(doc(owner, `groups/${PRIV}`))));
+  await it("nobody creates a club from the client", () =>
+    assertFails(setDoc(doc(owner, "groups/new_club"), { name: "Mine", visibility: "private" })));
+  await it("admin CANNOT edit the club doc", () =>
+    assertFails(setDoc(doc(admin, `groups/${PRIV}`), { name: "Hijack" }, { merge: true })));
+  await it("owner CANNOT read billing ids", () =>
+    assertFails(getDoc(doc(owner, `groupBilling/${PRIV}`))));
+  await it("nobody reads Stripe events or slug reservations", async () => {
+    await assertFails(getDoc(doc(owner, "stripeEvents/evt_1")));
+    await assertFails(setDoc(doc(owner, "groupSlugs/taken"), { groupId: "x" }));
+  });
+
   console.log("\nCatch-all");
   await it("member CANNOT read contact_messages", () =>
     assertFails(getDoc(doc(member, "contact_messages/anything"))));

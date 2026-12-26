@@ -200,6 +200,13 @@ export default function PrivacyPolicyPage() {
           <strong>API-Football</strong> for match data; no personal user data is
           shared with them.
         </Paragraph>
+        <Paragraph>
+          If you upgrade a private club to Pro, payment is handled by{" "}
+          <strong>Stripe</strong>. You enter your card details on Stripe&apos;s
+          own checkout page, and we never see or store them. We keep only
+          Stripe&apos;s customer and subscription references and the status of
+          the club&apos;s plan.
+        </Paragraph>
 
         {/* 6. User Rights */}
         <SectionHeader>6. Data Deletion</SectionHeader>

@@ -4,6 +4,7 @@ import React from "react";
 import { Box, Typography, Paper, Divider } from "@mui/material";
 import GroupInviteGenerator from "./GroupInviteGenerator";
 import GroupPrivacySettings from "./GroupPrivacySettings";
+import ClubPlanCard from "./ClubPlanCard";
 import { GroupDataListener } from "../Listeners/GroupDataListener";
 
 interface GroupViewerProps {
@@ -21,8 +22,10 @@ export default function GroupViewer({ group }: GroupViewerProps) {
           gutterBottom
           sx={{ fontWeight: 700 }}
         >
-          Management Console for {group.name}
+          Manage {group.name}
         </Typography>
+
+        <ClubPlanCard groupId={group.groupId} />
 
         {/* Feature 1: Invite Generation */}
         <GroupInviteGenerator groupId={group.groupId} />

@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 
 import { CONTACT_EMAIL } from "@/lib/config/brand";
+import { PLANS, proPriceLabel } from "@/lib/clubs/plans";
 
 /**
  * The private-club pitch, aimed at any community that follows one Premier
@@ -48,9 +49,9 @@ import { CONTACT_EMAIL } from "@/lib/config/brand";
  * GroupInviteGenerator's real options; the "not indexed" claim maps to
  * sitemap.ts, which only ever submits `isPublic == true`.
  *
- * The CTA is "request", not "create". There is no self-serve creation in the
- * app — these are provisioned by hand — so a "Create your club" button would be
- * a promise the product cannot keep.
+ * The CTA is self-serve: /private-clubs/new calls the createPrivateClub
+ * callable. The plan claims map to functions/clubs/plans.js (the member and
+ * admin caps are enforced in joinGroupByCode) and the price to src/lib/clubs/plans.ts.
  */
 
 const Eyebrow = ({ children }: { children: React.ReactNode }) => (
@@ -267,7 +268,7 @@ export default function PrivateClubsPage() {
                 >
                   <Button
                     component={Link}
-                    href="/contact"
+                    href="/private-clubs/new"
                     size="large"
                     endIcon={<ArrowRight size={18} />}
                     sx={{
@@ -280,7 +281,7 @@ export default function PrivateClubsPage() {
                       fontWeight: 900,
                     }}
                   >
-                    Request a private club
+                    Start a private club
                   </Button>
 
                   <Button
@@ -681,6 +682,54 @@ export default function PrivateClubsPage() {
         </Grid>
       </Container>
 
+      {/* ── PRICING ──────────────────────────────────────────────────── */}
+      <Container maxWidth="md" sx={{ pb: { xs: 8, md: 12 } }}>
+        <Stack spacing={2} sx={{ mb: 4, textAlign: "center", alignItems: "center" }}>
+          <Eyebrow>PRICING</Eyebrow>
+          <SectionTitle>Free to start. Pro when you grow.</SectionTitle>
+        </Stack>
+        <Grid container spacing={3}>
+          {[
+            {
+              name: "Free",
+              price: "£0",
+              lines: [
+                `Up to ${PLANS.free.memberLimit} members`,
+                "Every matchday tool your members get on a club hub",
+                "Invite links with expiry and use limits",
+                `${PLANS.free.adminLimit} admin besides you`,
+              ],
+            },
+            {
+              name: "Pro",
+              price: proPriceLabel(),
+              lines: [
+                `Up to ${PLANS.pro.memberLimit} members`,
+                "Everything in Free",
+                `Up to ${PLANS.pro.adminLimit} admins`,
+                "Cancel any time from billing",
+              ],
+            },
+          ].map((tier) => (
+            <Grid key={tier.name} size={{ xs: 12, sm: 6 }}>
+              <Paper sx={{ p: { xs: 3, md: 4 }, height: "100%" }}>
+                <Typography variant="h5" sx={{ fontWeight: 800 }}>
+                  {tier.name}
+                </Typography>
+                <Typography sx={{ color: "primary.main", fontWeight: 800, mb: 2 }}>{tier.price}</Typography>
+                <Stack spacing={1}>
+                  {tier.lines.map((line) => (
+                    <Typography key={line} color="text.secondary">
+                      {line}
+                    </Typography>
+                  ))}
+                </Stack>
+              </Paper>
+            </Grid>
+          ))}
+        </Grid>
+      </Container>
+
       {/* ── CTA ──────────────────────────────────────────────────────── */}
       <Box
         sx={(t) => ({
@@ -707,15 +756,14 @@ export default function PrivateClubsPage() {
               color="text.secondary"
               sx={{ fontSize: "1.05rem", lineHeight: 1.6 }}
             >
-              Private clubs are set up by hand, so tell us which side you follow
-              and roughly how many people you expect. We&apos;ll come back with
-              your club and an invite link — and by the next fixture you&apos;ll
-              have your first consensus XI and your first ratings card.
+              Name your club, pick the side you follow and send your invite
+              link. It takes a minute, and by the next fixture you&apos;ll have
+              your first consensus XI and your first ratings card.
             </Typography>
 
             <Button
               component={Link}
-              href="/contact"
+              href="/private-clubs/new"
               size="large"
               endIcon={<ArrowRight size={18} />}
               sx={{
@@ -728,11 +776,11 @@ export default function PrivateClubsPage() {
                 fontWeight: 900,
               }}
             >
-              Request a private club
+              Start a private club
             </Button>
 
             <Typography variant="body2" color="text.secondary">
-              or email{" "}
+              Questions? Email{" "}
               <Box
                 component="a"
                 href={`mailto:${CONTACT_EMAIL}`}

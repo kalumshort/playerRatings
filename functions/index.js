@@ -32,7 +32,7 @@ const {
 const { standingsDocRef, syncStandings } = require("./standings");
 const { DECIDED, IN_PLAY, syncBrackets } = require("./bracket");
 const { ingestCompetitionFixtures } = require("./competitionFixtures");
-const { onCall, HttpsError } = require("firebase-functions/https");
+const { onCall, onRequest, HttpsError } = require("firebase-functions/https");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { computeMatchXp } = require("./gamification/computeMatchXp");
 const { applyXpDelta } = require("./gamification/progressStore");
@@ -55,6 +55,8 @@ const {
 const { cleanPollInput } = require("./transfers/polls");
 const { applySeasonPickWrite, resolveSeasonPicks } = require("./seasonPicks/pickStore");
 const mates = require("./mates/mates");
+const clubStore = require("./clubs/clubStore");
+const clubBilling = require("./clubs/billing");
 const {
   processMatchMilestones,
   processClosingSoon,
@@ -1091,6 +1093,14 @@ exports.addUserToGroup = onCall(
       // 3. Role is fixed, never taken from the client. A client-supplied role
       // would let any user write themselves into groupUsers/{id}/admins/{uid},
       // which firestore.rules treats as group write access.
+      // A self-serve private club on a plan has a member cap.
+      try {
+        await clubStore.assertRoomToJoin(db, groupId, groupSnap.data());
+      } catch (error) {
+        if (error instanceof clubStore.ClubError) throw new HttpsError(error.code, error.message);
+        throw error;
+      }
+
       await addMemberToGroup(db, groupId, uid, "member");
 
       return {
@@ -1235,6 +1245,18 @@ exports.joinGroupByCode = onCall(
         const groupData = groupSnap.data();
         const userData = userSnap.data();
         const leagueKey = groupData.league;
+
+        // A full club turns the joiner away. Counted inside the transaction,
+        // before any write, so two last-place joins can't both get in.
+        try {
+          await clubStore.assertRoomToJoin(db, groupId, groupData, transaction);
+          if (role === "admin") {
+            await clubStore.assertRoomForAdmin(db, groupId, groupData, transaction);
+          }
+        } catch (error) {
+          if (error instanceof clubStore.ClubError) throw new InviteError(error.code, error.message);
+          throw error;
+        }
 
         // 2b. READ: existing team in this league, so we can clean it up rather
         // than orphaning it.
@@ -1988,3 +2010,92 @@ exports.renameMateLeague = onCall({ maxInstances: MAX_INSTANCES }, async (reques
     name: await mates.renameMateLeague(db, uid, String(request.data?.leagueId ?? ""), request.data?.name),
   }));
 });
+
+// ─── PRIVATE CLUBS AND STRIPE ───────────────────────────────────────────────
+// Self-serve private clubs start on Free. Pro is a Stripe subscription: the
+// owner starts it through createClubCheckout, and stripeWebhook is the only
+// thing that writes the plan onto the club (firestore.rules stop the owner).
+// The Stripe keys are secrets. Set them with
+//   firebase functions:secrets:set STRIPE_SECRET_KEY
+//   firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
+const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
+const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
+
+let stripeClient = null;
+const getStripe = () => {
+  if (!stripeClient) {
+    const Stripe = require("stripe");
+    stripeClient = new Stripe(STRIPE_SECRET_KEY.value());
+  }
+  return stripeClient;
+};
+
+const clubCall = async (label, fn) => {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof clubStore.ClubError) throw new HttpsError(error.code, error.message);
+    if (error instanceof HttpsError) throw error;
+    logger.error(`[clubs] ${label} failed`, error);
+    throw new HttpsError("internal", "Something went wrong. Try again.");
+  }
+};
+
+exports.createPrivateClub = onCall({ maxInstances: MAX_INSTANCES }, async (request) => {
+  const uid = requireUid(request);
+  return clubCall("create", () =>
+    clubStore.createPrivateClub(db, uid, request.data || {}, { addMemberToGroup }),
+  );
+});
+
+exports.createClubCheckout = onCall(
+  { maxInstances: MAX_INSTANCES, secrets: [STRIPE_SECRET_KEY] },
+  async (request) => {
+    const uid = requireUid(request);
+    return clubCall("checkout", () =>
+      clubBilling.createCheckout(db, getStripe(), uid, String(request.data?.groupId ?? "")),
+    );
+  },
+);
+
+exports.createClubPortal = onCall(
+  { maxInstances: MAX_INSTANCES, secrets: [STRIPE_SECRET_KEY] },
+  async (request) => {
+    const uid = requireUid(request);
+    return clubCall("portal", () =>
+      clubBilling.createPortal(db, getStripe(), uid, String(request.data?.groupId ?? "")),
+    );
+  },
+);
+
+// Stripe → us. The signature is checked against the raw body before anything
+// is read. A 400 tells Stripe the request was bad; a 500 makes it retry.
+exports.stripeWebhook = onRequest(
+  { maxInstances: MAX_INSTANCES, secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET] },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).send("Method not allowed");
+      return;
+    }
+    let event;
+    try {
+      event = getStripe().webhooks.constructEvent(
+        req.rawBody,
+        req.get("stripe-signature"),
+        STRIPE_WEBHOOK_SECRET.value(),
+      );
+    } catch (error) {
+      logger.warn("[stripe] bad signature", error.message);
+      res.status(400).send("Bad signature");
+      return;
+    }
+    try {
+      const result = await clubBilling.handleStripeEvent(db, getStripe(), event);
+      logger.info("[stripe] event", { id: event.id, type: event.type, ...result });
+      res.json({ received: true });
+    } catch (error) {
+      logger.error("[stripe] handling failed", { id: event.id, type: event.type, error });
+      res.status(500).send("Failed");
+    }
+  },
+);

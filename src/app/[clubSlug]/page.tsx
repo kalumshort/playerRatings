@@ -28,6 +28,7 @@ import PrivateGroupPlaceholder from "@/components/ui/PrivateGroupPlaceholder";
 import MiniLeagueTable from "@/components/client/Table/MiniLeagueTable";
 import JsonLd from "@/components/seo/JsonLd";
 import ClubDataSeed from "@/components/client/ClubDataSeed";
+import BillingReturnToast from "@/components/client/PrivateClubs/BillingReturnToast";
 import { breadcrumbJsonLd, sportsTeamJsonLd } from "@/lib/seo/jsonLd";
 import { archivedClubSeason, resolveSeason } from "@/lib/config/season";
 
@@ -147,6 +148,7 @@ export default async function ClubPage({ params }: Props) {
           ]),
         ]}
       />
+      {group.plan ? <BillingReturnToast /> : null}
       <ClubDataSeed
         clubId={clubId}
         groupId={group.id}

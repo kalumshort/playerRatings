@@ -109,7 +109,14 @@ service cloud.firestore {
 
     match /groups/{groupId} {
       allow read: if canReadGroup(groupId);
-      allow write: if isGroupOwner(groupId);
+      // Clubs are created by the createPrivateClub callable, never a client.
+      // An owner may edit their club, but not its plan: only stripeWebhook
+      // writes those (keep the list in step with PLAN_FIELDS in
+      // functions/clubs/plans.js). No deletes: a paid club would keep billing.
+      allow create, delete: if false;
+      allow update: if isGroupOwner(groupId)
+        && !request.resource.data.diff(resource.data).affectedKeys()
+             .hasAny(["plan", "planStatus", "planRenewsAt", "planCancelAtPeriodEnd", "memberLimit"]);
 
       // TRANSFER POLLS
       // The poll and its totals are server-written: the syncTransfers job and

@@ -4,7 +4,7 @@
   "scripts": {
     "lint": "eslint .",
     "sync:leagues": "node scripts/syncLeagues.js",
-    "test": "node test/gamification.test.js && node test/predictionPoints.test.js && node test/metrics.test.js && node test/predictionAggregate.test.js && node test/transferPolls.test.js && node test/liveAggregate.test.js && node test/seasonPicks.test.js && node test/notifications.test.js && node test/bracket.test.js && node test/fixtureIngest.test.js && firebase emulators:exec --only firestore --project reconcile-test \"node test/reconcile.test.js && node test/notifyClaim.test.js && node test/leagueCatalogue.test.js && node test/standings.test.js\"",
+    "test": "node test/gamification.test.js && node test/predictionPoints.test.js && node test/metrics.test.js && node test/predictionAggregate.test.js && node test/transferPolls.test.js && node test/liveAggregate.test.js && node test/seasonPicks.test.js && node test/clubs.test.js && node test/notifications.test.js && node test/bracket.test.js && node test/fixtureIngest.test.js && firebase emulators:exec --only firestore --project reconcile-test \"node test/reconcile.test.js && node test/notifyClaim.test.js && node test/leagueCatalogue.test.js && node test/standings.test.js\"",
     "test:xp": "node test/gamification.test.js",
     "test:notifications": "node test/notifications.test.js",
     "test:notify-claim": "firebase emulators:exec --only firestore --project notify-test \"node test/notifyClaim.test.js\"",
@@ -25,7 +25,8 @@
     "test:transfers": "firebase emulators:exec --only firestore --project transfers-test \"node test/transferPolls.test.js\"",
     "test:live": "firebase emulators:exec --only firestore --project live-test \"node test/liveAggregate.test.js\"",
     "test:season-picks": "node test/seasonPicks.test.js",
-    "test:mates": "firebase emulators:exec --only firestore --project mates-test \"node test/mates.test.js\""
+    "test:mates": "firebase emulators:exec --only firestore --project mates-test \"node test/mates.test.js\"",
+    "test:clubs": "firebase emulators:exec --only firestore --project clubs-test \"node test/clubs.test.js\""
   },
   "engines": {
     "node": "22"
@@ -35,7 +36,8 @@
     "axios": "^1.7.9",
     "firebase-admin": "^12.6.0",
     "firebase-functions": "^6.0.1",
-    "nodemailer": "^7.0.12"
+    "nodemailer": "^7.0.12",
+    "stripe": "^17.7.0"
   },
   "devDependencies": {
     "eslint": "^8.15.0",

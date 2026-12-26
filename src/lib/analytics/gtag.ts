@@ -172,6 +172,8 @@ export type AnalyticsEvent =
   | "season_picks_saved"
   | "mates_league_created"
   | "mates_league_joined"
+  | "private_club_created"
+  | "club_checkout_started"
   // Auth & onboarding
   | "sign_up"
   | "login"

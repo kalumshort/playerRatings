@@ -194,8 +194,21 @@ export default function TermsOfServicePage() {
           responsible for errors or delays in live match data.
         </Paragraph>
 
-        {/* 6. Liability */}
-        <SectionHeader>6. Limitation of Liability</SectionHeader>
+        {/* 6. Paid plans */}
+        <SectionHeader>6. Paid Private Clubs</SectionHeader>
+        <Paragraph>
+          Private clubs are free up to the member limit shown on the Private
+          Clubs page. A club owner can upgrade to Pro, a monthly subscription
+          billed through Stripe, which raises the limits. You can cancel any
+          time from billing in your club&apos;s settings; Pro stays on until the
+          end of the period you have paid for and is not refunded part-way
+          through, except where the law requires. If a payment fails and is not
+          put right, the club returns to Free: nothing is deleted, but new
+          members cannot join while the club is over the Free limit.
+        </Paragraph>
+
+        {/* 7. Liability */}
+        <SectionHeader>7. Limitation of Liability</SectionHeader>
         <Paragraph>
           11Votes is provided &quot;AS IS.&quot; To the extent permitted by law,
           we shall not be liable for any incidental or consequential damages
@@ -203,7 +216,7 @@ export default function TermsOfServicePage() {
         </Paragraph>
 
         {/* 8. Governing Law */}
-        <SectionHeader>7. Governing Law</SectionHeader>
+        <SectionHeader>8. Governing Law</SectionHeader>
         <Box
           sx={{
             p: 4,
