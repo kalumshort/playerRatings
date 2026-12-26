@@ -57,6 +57,7 @@ const { applySeasonPickWrite, resolveSeasonPicks } = require("./seasonPicks/pick
 const mates = require("./mates/mates");
 const clubStore = require("./clubs/clubStore");
 const clubBilling = require("./clubs/billing");
+const referrals = require("./gamification/referrals");
 const emailJobs = require("./email/emailJobs");
 const { verifyUnsubscribe } = require("./email/content");
 const {
@@ -166,7 +167,7 @@ exports.createUserDoc = onCall(
       );
     }
 
-    const { displayName, photoURL, providerId, emailOptIn } = request.data ?? {};
+    const { displayName, photoURL, providerId, emailOptIn, referral } = request.data ?? {};
     const email = request.auth.token?.email || request.data?.email;
 
     if (!email) {
@@ -175,6 +176,9 @@ exports.createUserDoc = onCall(
 
     try {
       const userRef = db.collection("users").doc(uid);
+      // Only a brand-new account can be credited to a referrer; a returning
+      // fan who opens a mate's link later is not a referral.
+      const isNewAccount = !(await userRef.get()).exists;
 
       // merge:true — a plain set() here would wipe activeGroup, leagueTeams,
       // lastTransferDates and role on any repeat call.
@@ -201,6 +205,11 @@ exports.createUserDoc = onCall(
         },
         { merge: true },
       );
+
+      if (isNewAccount && referral?.ref) {
+        await referrals.recordReferral(db, uid, String(referral.ref), referral)
+          .catch((error) => logger.warn("[referrals] record failed", error.message));
+      }
 
       return {
         success: true,

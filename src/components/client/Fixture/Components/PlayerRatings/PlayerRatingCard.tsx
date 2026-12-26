@@ -51,6 +51,7 @@ function PlayerRatingCardBase({
   storedMotmId,
   isSkipped = false,
   onToggleSkip,
+  onGuestRate,
 }: any) {
   const theme = useTheme();
   // Ids are normalised to strings at this single point of entry. API-Football
@@ -123,7 +124,9 @@ function PlayerRatingCardBase({
         position: "relative",
       }}
     >
-      {/* 1. MOTM SELECTION (NEW POSITION) */}
+      {/* 1. MOTM SELECTION (NEW POSITION). Members only: a guest's MOTM
+          vote would have nowhere to be held. */}
+      {!onGuestRate && (
       <Box
         sx={{
           position: "absolute",
@@ -159,6 +162,7 @@ function PlayerRatingCardBase({
           </Button>
         </Zoom>
       </Box>
+      )}
 
       {/* Profile Header */}
       <Stack p={4} pt={8} spacing={2} alignItems="center">
@@ -311,6 +315,11 @@ function PlayerRatingCardBase({
             onSkip={onToggleSkip ? () => onToggleSkip(playerKey, true) : undefined}
             onSubmit={(val: number) => {
               setOptimisticRating(val);
+              if (onGuestRate) {
+                // Held on the device until sign-up; see useGuestRating.
+                onGuestRate({ id: playerKey, name: player.name }, val);
+                return;
+              }
               submitRating({
                 matchId,
                 playerId: player.id,

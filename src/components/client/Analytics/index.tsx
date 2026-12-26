@@ -21,11 +21,12 @@ import {
 
 import CookieBanner from "./CookieBanner";
 import { readAttribution } from "@/lib/share/attribution";
+import { rememberReferral } from "@/lib/share/referral";
 
 const LANDING_KEY = "11v:shareLanding";
 /** The ref of the fan whose share brought this visitor, kept for crediting a
  *  sign-up later. */
-export const REF_KEY = "11v:ref";
+export { REF_KEY } from "@/lib/share/referral";
 
 /**
  * Google Analytics 4, consent and page-view reporting.
@@ -90,7 +91,7 @@ function AnalyticsInner() {
     if (!attribution) return;
     try {
       window.sessionStorage.setItem(LANDING_KEY, JSON.stringify(attribution));
-      if (attribution.ref) window.localStorage.setItem(REF_KEY, attribution.ref);
+      rememberReferral(attribution);
     } catch {
       // Storage blocked: the UTM tags still reach GA with the page view.
     }

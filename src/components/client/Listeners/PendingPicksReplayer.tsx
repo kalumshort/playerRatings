@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useClubView } from "@/context/ClubViewProvider";
 import { trackEvent } from "@/lib/analytics";
 import {
+  handlePlayerRatingSubmit,
   handlePredictPreMatchMotm,
   handlePredictTeamScore,
   handlePredictWinningTeam,
@@ -16,6 +17,11 @@ import {
   readPendingPicks,
   subscribePendingPicks,
 } from "@/lib/guest/pendingPicks";
+import {
+  clearPendingRatings,
+  readPendingRatings,
+  subscribePendingRatings,
+} from "@/lib/guest/pendingRatings";
 
 /**
  * Saves the picks a fan made as a guest, once they are a member of this club.
@@ -32,6 +38,7 @@ export default function PendingPicksReplayer({ groupId }: { groupId: string }) {
   const { user } = useAuth();
   const { isGuestView } = useClubView();
   const running = useRef(false);
+  const runningRatings = useRef(false);
 
   useEffect(() => {
     if (!user || isGuestView || !groupId) return;
@@ -91,8 +98,53 @@ export default function PendingPicksReplayer({ groupId }: { groupId: string }) {
       }
     };
 
+    // Ratings made as a guest at full time, saved one player at a time
+    // through the member handler (each write is a merge, so a rerun is a no-op).
+    const replayRatings = async () => {
+      if (runningRatings.current) return;
+      const record = readPendingRatings();
+      if (!record || record.groupId !== String(groupId)) return;
+      runningRatings.current = true;
+      try {
+        const entries = Object.entries(record.ratings);
+        for (const [playerId, rating] of entries) {
+          await handlePlayerRatingSubmit({
+            groupId: record.groupId,
+            matchId: record.matchId,
+            currentYear: record.season,
+            userId: user.uid,
+            playerId,
+            rating,
+          });
+        }
+        clearPendingRatings();
+        trackEvent("signup_from_vote", {
+          match_id: record.matchId,
+          group_id: record.groupId,
+          ratings: entries.length,
+        });
+        toast.success(
+          entries.length > 1
+            ? `Your ${entries.length} ratings are in.`
+            : "Your rating is in.",
+        );
+      } catch (error: any) {
+        if (error?.code === "permission-denied") clearPendingRatings();
+        console.warn("[PendingRatings] replay failed:", error?.message);
+        toast.error("Couldn't save the ratings you gave before signing in. Rate them again below.");
+      } finally {
+        runningRatings.current = false;
+      }
+    };
+
     replay();
-    return subscribePendingPicks(replay);
+    replayRatings();
+    const offPicks = subscribePendingPicks(replay);
+    const offRatings = subscribePendingRatings(replayRatings);
+    return () => {
+      offPicks();
+      offRatings();
+    };
   }, [user, isGuestView, groupId]);
 
   return null;

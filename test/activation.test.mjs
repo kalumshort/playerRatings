@@ -17,6 +17,15 @@ import {
   describeWinnerPick,
   describePendingPicks,
 } from "../src/lib/guest/pendingPicks.ts";
+import {
+  isPendingRatingsValid,
+  savePendingRating,
+  readPendingRatingsFor,
+  clearPendingRatings,
+  describePendingRatings,
+  MAX_RATING_AGE_MS,
+} from "../src/lib/guest/pendingRatings.ts";
+import { parseReferral, rememberReferral, takePendingReferral } from "../src/lib/share/referral.ts";
 import { safeNextPath } from "../src/lib/utils/safeNextPath.ts";
 import { isInAppBrowser } from "../src/lib/utils/inAppBrowser.ts";
 import { closesIn } from "../src/lib/onboarding.ts";
@@ -177,6 +186,54 @@ test("splits only show from five votes", () => {
   assert.equal(hasEnoughVotes(5), true);
   assert.equal(basedOnFans(3), "Be one of the first to call it");
   assert.equal(basedOnFans(1234), "Based on 1,234 fans");
+});
+
+console.log("Guest ratings");
+
+const rBase = { v: 1, groupId: "g1", matchId: "m1", season: "2026", ratings: { 10: 8 }, names: { 10: "Bukayo Saka" }, savedAt: NOW };
+
+test("held ratings must be real scores and recent", () => {
+  assert.equal(isPendingRatingsValid(rBase, NOW), true);
+  assert.equal(isPendingRatingsValid({ ...rBase, ratings: {} }, NOW), false);
+  assert.equal(isPendingRatingsValid({ ...rBase, ratings: { 10: 11 } }, NOW), false);
+  assert.equal(isPendingRatingsValid({ ...rBase, ratings: { 10: "8" } }, NOW), false);
+  assert.equal(isPendingRatingsValid(rBase, NOW + MAX_RATING_AGE_MS + 1), false);
+  // Unlike picks, ratings are given after kick-off.
+  assert.equal(isPendingRatingsValid({ ...rBase, kickoff: 1 }, NOW), true);
+});
+
+test("ratings for one fixture add up; another fixture starts over", () => {
+  clearPendingRatings();
+  savePendingRating({ groupId: "g1", matchId: "m1", season: "2026" }, { id: "10", name: "Bukayo Saka" }, 8);
+  savePendingRating({ groupId: "g1", matchId: "m1", season: "2026" }, { id: "41", name: "Declan Rice" }, 7.5);
+  assert.deepEqual(readPendingRatingsFor("g1", "m1").ratings, { 10: 8, 41: 7.5 });
+  assert.equal(describePendingRatings(readPendingRatingsFor("g1", "m1")), "Saka 8 · Rice 7.5");
+  assert.equal(savePendingRating({ groupId: "g1", matchId: "m1", season: "2026" }, { id: "9" }, 0), null);
+  savePendingRating({ groupId: "g1", matchId: "m2", season: "2026" }, { id: "7" }, 6);
+  assert.equal(readPendingRatingsFor("g1", "m1"), null);
+  assert.deepEqual(readPendingRatingsFor("g1", "m2").ratings, { 7: 6 });
+  clearPendingRatings();
+});
+
+test("a long list is shortened in the dialog", () => {
+  const ratings = { 1: 7, 2: 7, 3: 7, 4: 7, 5: 7 };
+  assert.equal(describePendingRatings({ ...rBase, ratings, names: {} }), "Player 7 · Player 7 · Player 7 +2 more");
+});
+
+console.log("Referrals");
+
+test("a held ref is read once, and only while fresh", () => {
+  rememberReferral({ ref: "AbC123xyZ0", medium: "whatsapp", campaign: "match_card" }, Date.now());
+  const r = takePendingReferral();
+  assert.equal(r.ref, "AbC123xyZ0");
+  assert.equal(r.medium, "whatsapp");
+  assert.equal(takePendingReferral(), null);
+  assert.equal(parseReferral(JSON.stringify({ ref: "AbC123", at: NOW }), NOW + 31 * 86400_000), null);
+  assert.equal(parseReferral("AbC123xyZ0", NOW).ref, "AbC123xyZ0");
+  assert.equal(parseReferral("bad ref!", NOW), null);
+  assert.equal(parseReferral(JSON.stringify({ ref: "../x", at: NOW }), NOW), null);
+  rememberReferral({ ref: null, medium: null, campaign: null });
+  assert.equal(takePendingReferral(), null);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

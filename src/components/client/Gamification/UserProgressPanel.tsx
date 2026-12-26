@@ -11,6 +11,7 @@ import { CURRENT_SEASON } from "@/lib/config/season";
 import { levelFromXp } from "@/lib/gamification/xpConfig";
 import LevelProgress from "./LevelProgress";
 import XpBar from "./XpBar";
+import { Typography } from "@mui/material";
 import ParticleOverlay from "@/components/client/Fixture/Components/FanMoodSelector/ParticleOverlay";
 
 /** Emoji thrown on a level-up. */
@@ -49,6 +50,7 @@ export default function UserProgressPanel({
   const [seasonXp, setSeasonXp] = useState(0);
   const [matches, setMatches] = useState(0);
   const [streak, setStreak] = useState(0);
+  const [referrals, setReferrals] = useState({ count: 0, xp: 0 });
   const [particles, setParticles] = useState<
     { id: number; emoji: string; x: number; y: number }[]
   >([]);
@@ -100,6 +102,10 @@ export default function UserProgressPanel({
         setSeasonXp(Number(snap.data()?.xp) || 0);
         setMatches(Number(snap.data()?.matchesParticipated) || 0);
         setStreak(Number(snap.data()?.currentStreak) || 0);
+        setReferrals({
+          count: Number(snap.data()?.referralsQualified) || 0,
+          xp: Number(snap.data()?.referralXp) || 0,
+        });
       },
       (err) => console.error("Season progress listener failed:", err),
     );
@@ -181,6 +187,16 @@ export default function UserProgressPanel({
         matchesParticipated={matches}
         currentStreak={streak}
       />
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        component="p"
+        sx={{ mt: 1, textAlign: "center" }}
+      >
+        {referrals.count > 0
+          ? `You've brought in ${referrals.count} ${referrals.count === 1 ? "fan" : "fans"}: +${referrals.xp} XP this season.`
+          : "Bring a mate: +50 XP when someone joins from a card you shared and takes part in a match."}
+      </Typography>
       {celebration}
     </div>
   );

@@ -13,6 +13,7 @@ import { auth, clientDB } from "./client";
 import { trackEvent } from "@/lib/analytics";
 import { markJustJoined } from "@/lib/onboarding";
 import { takePendingEmailOptIn } from "@/lib/email/optIn";
+import { takePendingReferral } from "@/lib/share/referral";
 import { safeNextPath } from "@/lib/utils/safeNextPath";
 
 // --- Cloud Function Helpers ---
@@ -40,7 +41,7 @@ export const handleCreateAccount = async ({
   );
   // The cloud functions read the uid from the verified auth context, so
   // neither call needs (or accepts) a userId in the payload.
-  await createUserDoc({ email, emailOptIn: takePendingEmailOptIn() });
+  await createUserDoc({ email, emailOptIn: takePendingEmailOptIn(), referral: takePendingReferral() });
 
   if (groupId) {
     await addUserToGroup({ groupId });
@@ -97,7 +98,7 @@ const finishSignIn = async ({
 
     trackEvent("login", { method });
   } else {
-    await createUserDoc({ email: user.email, ...profile, emailOptIn: takePendingEmailOptIn() });
+    await createUserDoc({ email: user.email, ...profile, emailOptIn: takePendingEmailOptIn(), referral: takePendingReferral() });
 
     if (groupId) {
       await addUserToGroup({ groupId });

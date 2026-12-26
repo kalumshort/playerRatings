@@ -2,7 +2,8 @@ const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 
 const { computeMatchXp } = require("./computeMatchXp");
 const { computePredictionPoints } = require("./predictionPoints");
-const { publishableName, writeSeasonRow } = require("./progressStore");
+const { publishableName, writeSeasonRow, seasonRowId } = require("./progressStore");
+const { applyReferralXp } = require("./referrals");
 const { createMetricsAccumulator, metricsDateKey } = require("./metrics");
 const { addContribution, predictionContribution } = require("./predictionAggregate");
 const { rebuildMatchIds, writeRebuiltAggregates } = require("./predictionStore");
@@ -199,6 +200,11 @@ async function runGamificationReconcile({
   // on userProgress rather than re-reading every user doc a second time.
   const names = new Map();
 
+  // For referral XP, applied once every row is written: the absolute XP per
+  // row, and who took part in anything this season.
+  const rowXp = new Map();
+  const participants = new Set();
+
   const groupsSnap = await db.collection("groups").get();
 
   for (const groupDoc of groupsSnap.docs) {
@@ -387,11 +393,20 @@ async function runGamificationReconcile({
       });
       summary.rows++;
       seenUids.add(uid);
+      rowXp.set(seasonRowId(seasonKey, groupId, uid), xp);
+      if (matchesParticipated > 0) participants.add(uid);
     }
   }
 
   // Season rows must land before the totals below are summed from them.
   await writer.close();
+
+  // Referral XP on top of the rows just written, before the totals sum them.
+  summary.referrals = await applyReferralXp({ db, season: seasonKey, rowXp, participants, dryRun })
+    .catch((error) => {
+      logger.error?.("[referrals] failed", error.message);
+      return null;
+    });
 
   summary.predictionAggregatesFixed = await writeRebuiltAggregates({
     db,

@@ -38,6 +38,8 @@ interface CardStackProps {
   skipped?: SkipMap;
   /** Stable: useCallback'd by the owner, which also persists it. */
   onToggleSkip: (playerId: string, skip: boolean) => void;
+  /** Guest mode: a rating is held on the device instead of written. */
+  onGuestRate?: (player: { id: string; name?: string }, rating: number) => void;
 }
 
 export default function PlayerRatingsCardStack({
@@ -52,6 +54,7 @@ export default function PlayerRatingsCardStack({
   storedMotmId,
   skipped,
   onToggleSkip,
+  onGuestRate,
 }: CardStackProps) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -205,6 +208,7 @@ export default function PlayerRatingsCardStack({
                 storedMotmId={storedMotmId}
                 isSkipped={isSkipped(skipped, p.id)}
                 onToggleSkip={onToggleSkip}
+                onGuestRate={onGuestRate}
               />
             </SwiperSlide>
           ))}

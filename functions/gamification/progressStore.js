@@ -254,6 +254,10 @@ function writeSeasonRow({
       // Season predictions, once the season is resolved. Already included in
       // predictionPoints; kept separately so the page can show the split.
       seasonPickPoints,
+      // Referral XP is added after this write by applyReferralXp. Reset here
+      // so a row never shows a bonus its xp no longer includes.
+      referralXp: 0,
+      referralsQualified: 0,
       updatedAt: FieldValue.serverTimestamp(),
     },
     { merge: true },

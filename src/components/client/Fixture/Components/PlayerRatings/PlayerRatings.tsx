@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
-import { Box, Typography, Stack } from "@mui/material";
+import { Box, Button, Typography, Stack } from "@mui/material";
 
 // --- CLEAN IMPORTS ---
 import { handleMatchMotmVote } from "@/lib/firebase/client-actions";
@@ -19,6 +19,9 @@ import { isFinished, isLive } from "@/lib/utils/football-logic";
 import { AsyncButton } from "@/components/ui/AsyncButton";
 import useAsyncAction from "@/Hooks/useAsyncAction";
 import { ratingProgress, remainingLabel } from "@/lib/ratings/progress";
+import useGuestRating from "@/Hooks/useGuestRating";
+import LockInPickDialog from "@/components/client/Auth/LockInPickDialog";
+import { describePendingRatings } from "@/lib/guest/pendingRatings";
 
 export default function PlayerRatings({
   fixture,
@@ -177,14 +180,34 @@ export default function PlayerRatings({
     },
   );
 
-  // --- RENDER LOGIC ---
-
-  // A. Game not far enough along.
   // Goes through getFixtureState rather than reading `elapsed` raw: `elapsed`
   // is null on any fixture without a live clock, and `null < 80` is true, which
   // pinned finished matches on "RATINGS OPEN AT 80'" with no way to open them.
   const elapsed = fixture?.fixture?.status?.elapsed ?? 0;
   const canRate = isFinished(fixture) || (isLive(fixture) && elapsed >= 80);
+
+  // 5. GUEST RATINGS (rate first, sign up second)
+  const guest = useGuestRating({ groupData, fixture, season: currentYear, canRate });
+  const [lockInOpen, setLockInOpen] = useState(false);
+  const [guestSkips, setGuestSkips] = useState<Record<string, boolean>>({});
+  const handleGuestRate = useCallback(
+    (player: { id: string; name?: string }, rating: number) => {
+      const { saved, isFirst } = guest.saveRating(player, rating);
+      if (saved && isFirst) setLockInOpen(true);
+    },
+    [guest],
+  );
+  const handleGuestSkip = useCallback(
+    (playerId: string, skip: boolean) =>
+      setGuestSkips((prev) => ({ ...prev, [playerId]: skip })),
+    [],
+  );
+  const noopMotm = useCallback(() => {}, []);
+  const guestCount = Object.keys(guest.pending?.ratings ?? {}).length;
+
+  // --- RENDER LOGIC ---
+
+  // A. Game not far enough along.
 
   if (!canRate) {
     return (
@@ -202,6 +225,59 @@ export default function PlayerRatings({
       <Typography align="center" sx={{ p: 4 }}>
         Lineup data pending...
       </Typography>
+    );
+  }
+
+  // C0. GUEST RATING: a signed-out fan rates now, signs up to lock it in.
+  if (guest.canGuestRate) {
+    const groupName = groupData?.name ?? "this club";
+    return (
+      <Box sx={{ width: "100%" }}>
+        <PlayerRatingsCardStack
+          combinedPlayers={combinedPlayers}
+          fixture={fixture}
+          groupId={groupId}
+          currentYear={currentYear}
+          usersMatchPlayerRatings={guest.pending?.ratings}
+          storedUsersMatchMOTM={null}
+          userId=""
+          setStoredMotmId={noopMotm}
+          storedMotmId={null}
+          skipped={guestSkips}
+          onToggleSkip={handleGuestSkip}
+          onGuestRate={handleGuestRate}
+        />
+        <Box sx={{ mt: 4, textAlign: "center" }}>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ mb: 2, maxWidth: 420, mx: "auto" }}
+          >
+            {guestCount
+              ? "Your ratings are held on this device. Sign up and they count straight away."
+              : `Rate the ${groupName} players. It's free, and you can sign up after.`}
+          </Typography>
+          {guestCount > 0 && (
+            <Button
+              variant="contained"
+              size="large"
+              onClick={() => setLockInOpen(true)}
+              sx={{ borderRadius: "12px", px: 6, fontWeight: 800 }}
+            >
+              {guestCount === 1 ? "Lock in your rating" : `Lock in ${guestCount} ratings`}
+            </Button>
+          )}
+        </Box>
+        <LockInPickDialog
+          open={lockInOpen}
+          onClose={() => setLockInOpen(false)}
+          group={{ id: String(groupId), name: groupName }}
+          matchId={matchId}
+          pickSummary={describePendingRatings(guest.pending)}
+          source="ratings"
+          title={guestCount > 1 ? "Lock in your ratings" : "Lock in your rating"}
+        />
+      </Box>
     );
   }
 
