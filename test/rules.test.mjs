@@ -571,6 +571,22 @@ async function main() {
   });
   await it("member CANNOT change picks after the lock", () => assertFails(pick(member, YEAR, MEMBER, { position: 1 })));
 
+  console.log("\nMates leagues");
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "mateLeagues/L1"), { name: "Lads", ownerId: MEMBER, code: "AB3K9Q", memberCount: 1 });
+    await setDoc(doc(db, `mateLeagues/L1/members/${MEMBER}`), { uid: MEMBER });
+    await setDoc(doc(db, "mateLeagueCodes/AB3K9Q"), { leagueId: "L1" });
+  });
+  await it("member CAN read their league", () => assertSucceeds(getDoc(doc(member, "mateLeagues/L1"))));
+  await it("member CAN read its members", () => assertSucceeds(getDoc(doc(member, `mateLeagues/L1/members/${MEMBER}`))));
+  await it("outsider CANNOT read the league", () => assertFails(getDoc(doc(outsider, "mateLeagues/L1"))));
+  await it("member CANNOT rename the league directly", () =>
+    assertFails(setDoc(doc(member, "mateLeagues/L1"), { name: "Mine" }, { merge: true })));
+  await it("outsider CANNOT add themselves", () =>
+    assertFails(setDoc(doc(outsider, `mateLeagues/L1/members/${OUTSIDER}`), { uid: OUTSIDER })));
+  await it("nobody CAN read join codes", () => assertFails(getDoc(doc(member, "mateLeagueCodes/AB3K9Q"))));
+
   console.log("\nCatch-all");
   await it("member CANNOT read contact_messages", () =>
     assertFails(getDoc(doc(member, "contact_messages/anything"))));

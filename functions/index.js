@@ -54,6 +54,7 @@ const {
 } = require("./transfers/pollStore");
 const { cleanPollInput } = require("./transfers/polls");
 const { applySeasonPickWrite, resolveSeasonPicks } = require("./seasonPicks/pickStore");
+const mates = require("./mates/mates");
 const {
   processMatchMilestones,
   processClosingSoon,
@@ -1929,3 +1930,61 @@ ${safeMessage}
     }
   },
 );
+
+// --- MATES LEAGUES -----------------------------------------------------------
+// A friends' leaderboard across any clubs. See functions/mates/mates.js.
+
+/**
+ * Runs a mates operation, turning its errors into HttpsErrors with the
+ * fan-facing message intact.
+ * @param {Function} fn - The operation.
+ * @return {Promise<*>} Its result.
+ */
+const matesCall = async (fn) => {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof mates.MatesError) throw new HttpsError(error.code, error.message);
+    if (error instanceof HttpsError) throw error;
+    logger.error("[mates] failed", error);
+    throw new HttpsError("internal", "Something went wrong. Try again.");
+  }
+};
+
+const requireUid = (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError("unauthenticated", "Sign in first.");
+  return uid;
+};
+
+exports.createMateLeague = onCall({ maxInstances: MAX_INSTANCES }, async (request) => {
+  const uid = requireUid(request);
+  return matesCall(() => mates.createMateLeague(db, uid, request.data?.name));
+});
+
+exports.joinMateLeague = onCall({ maxInstances: MAX_INSTANCES }, async (request) => {
+  const uid = requireUid(request);
+  // The same guesser limit as club invite codes.
+  await assertJoinAttemptsRemaining(uid);
+  try {
+    return await matesCall(() => mates.joinMateLeague(db, uid, request.data?.code));
+  } catch (error) {
+    if (error.code === "not-found" || error.code === "invalid-argument") {
+      await registerFailedJoinAttempt(uid);
+    }
+    throw error;
+  }
+});
+
+exports.leaveMateLeague = onCall({ maxInstances: MAX_INSTANCES }, async (request) => {
+  const uid = requireUid(request);
+  const target = request.data?.uid ? String(request.data.uid) : uid;
+  return matesCall(() => mates.removeFromMateLeague(db, uid, String(request.data?.leagueId ?? ""), target));
+});
+
+exports.renameMateLeague = onCall({ maxInstances: MAX_INSTANCES }, async (request) => {
+  const uid = requireUid(request);
+  return matesCall(async () => ({
+    name: await mates.renameMateLeague(db, uid, String(request.data?.leagueId ?? ""), request.data?.name),
+  }));
+});

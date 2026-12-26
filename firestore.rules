@@ -362,6 +362,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // --- F. MATES LEAGUES ---
+    // Written only by the mates callables (functions/mates). Members can read
+    // their league and its member list; join codes stay server-side.
+    function isMateLeagueMember(leagueId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/mateLeagues/$(leagueId)/members/$(request.auth.uid));
+    }
+
+    match /mateLeagues/{leagueId} {
+      allow read: if isMateLeagueMember(leagueId);
+      allow write: if false;
+
+      match /members/{memberId} {
+        allow read: if isMateLeagueMember(leagueId);
+        allow write: if false;
+      }
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

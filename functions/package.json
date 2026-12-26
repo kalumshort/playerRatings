@@ -24,7 +24,8 @@
     "test:aggregate": "node test/predictionAggregate.test.js",
     "test:transfers": "firebase emulators:exec --only firestore --project transfers-test \"node test/transferPolls.test.js\"",
     "test:live": "firebase emulators:exec --only firestore --project live-test \"node test/liveAggregate.test.js\"",
-    "test:season-picks": "node test/seasonPicks.test.js"
+    "test:season-picks": "node test/seasonPicks.test.js",
+    "test:mates": "firebase emulators:exec --only firestore --project mates-test \"node test/mates.test.js\""
   },
   "engines": {
     "node": "22"

@@ -10,6 +10,7 @@ import {
   Briefcase,
   ArrowLeftRight,
   Target,
+  Users,
 } from "lucide-react";
 
 /**
@@ -26,6 +27,7 @@ export const getNavItems = (clubSlug, { isAuthed = true } = {}) => {
   if (!clubSlug) {
     return [
       { text: "Home", icon: <Home size={20} />, path: `/` },
+      { text: "Mates Leagues", icon: <Users size={20} />, path: `/mates` },
       ...(isAuthed
         ? [{ text: "Settings", icon: <User size={20} />, path: `/profile` }]
         : []),
@@ -76,6 +78,7 @@ export const getNavItems = (clubSlug, { isAuthed = true } = {}) => {
       icon: <Medal size={20} />,
       path: `/${clubSlug}/fans`,
     },
+    { text: "Mates Leagues", icon: <Users size={20} />, path: `/mates` },
     ...(isAuthed
       ? [{ text: "Settings", icon: <User size={20} />, path: `/profile` }]
       : // Guests only: their way out of the club, mirroring the header logo.

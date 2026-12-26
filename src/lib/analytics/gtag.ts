@@ -170,6 +170,8 @@ export type AnalyticsEvent =
   | "submit_lineup"
   | "transfer_vote"
   | "season_picks_saved"
+  | "mates_league_created"
+  | "mates_league_joined"
   // Auth & onboarding
   | "sign_up"
   | "login"

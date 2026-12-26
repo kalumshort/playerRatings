@@ -67,6 +67,7 @@ const staticOnlySitemap = (): MetadataRoute.Sitemap => [
     lastModified: STATIC_PAGE_UPDATED,
     priority: 0.7,
   },
+  { url: `${BASE_URL}/mates`, priority: 0.6 },
   ...["/privacy", "/terms", "/contact"].map((path) => ({
     url: `${BASE_URL}${path}`,
     lastModified: STATIC_PAGE_UPDATED,
@@ -209,6 +210,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: STATIC_PAGE_UPDATED,
       priority: 0.7,
     },
+    { url: `${BASE_URL}/mates`, priority: 0.6 },
     ...clubUrls,
     ...fixtureUrls,
     ...playerUrls,
