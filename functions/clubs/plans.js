@@ -19,6 +19,10 @@ const PRO_PRICE = {
   unitAmount: 500,
   interval: "month",
   productName: "11Votes private club: Pro",
+  // Stripe Managed Payments needs a product tax code. SaaS, personal use.
+  taxCode: "txcd_10103000",
+  // The advertised £5 is what the fan pays: VAT comes out of it.
+  taxBehavior: "inclusive",
 };
 
 const OWNED_CLUB_LIMIT = 3;
