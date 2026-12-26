@@ -34,6 +34,13 @@ const { DECIDED, IN_PLAY, syncBrackets } = require("./bracket");
 const { ingestCompetitionFixtures } = require("./competitionFixtures");
 const { onCall, onRequest, HttpsError } = require("firebase-functions/https");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { setGlobalOptions } = require("firebase-functions/v2");
+
+// Fractional CPU for every function (about 0.17 vCPU at 256MiB, one request
+// at a time). The project has 20 vCPU of Cloud Run quota in us-central1, and
+// at a full vCPU per instance a burst of idle instances after a deploy used it
+// all: new instances, the Stripe webhook included, could not start.
+setGlobalOptions({ cpu: "gcf_gen1" });
 const { computeMatchXp } = require("./gamification/computeMatchXp");
 const { applyXpDelta } = require("./gamification/progressStore");
 const { applyPredictionDelta } = require("./gamification/predictionStore");
@@ -86,7 +93,10 @@ const GMAIL_APP_PASSWORD = defineSecret("GMAIL_APP_PASSWORD");
 const CONTACT_EMAIL = "kalum@11votes.com";
 
 // Default ceiling so a traffic spike or retry storm can't scale out unbounded.
-const MAX_INSTANCES = 10;
+// Kept low: Cloud Run reserves regional CPU quota for every service's max
+// instances, and at 10 each the callables alone filled the project's quota,
+// so new revisions failed their health check. Three is ample for this traffic.
+const MAX_INSTANCES = 3;
 
 // --- LIVE POLLING BUDGET ---
 // The live poller costs one API call per fixture per minute, so its spend is
