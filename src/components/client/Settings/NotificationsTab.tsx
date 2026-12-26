@@ -17,6 +17,7 @@ import {
   setNotificationPref,
 } from "@/lib/push/push";
 import { trackEvent } from "@/lib/analytics";
+import EmailAndQuietSettings from "./EmailAndQuietSettings";
 
 /**
  * Matchday push settings: one switch for push on this account, then one per
@@ -133,6 +134,14 @@ export default function NotificationsTab() {
           </Stack>
         ))}
       </Paper>
+
+      <EmailAndQuietSettings
+        uid={uid}
+        email={account?.email ?? user.email}
+        emailPrefs={account?.emailPrefs}
+        quietHours={account?.pushQuietHours}
+        pushOn={enabled}
+      />
     </Box>
   );
 }

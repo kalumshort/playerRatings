@@ -31,6 +31,8 @@ const {
 } = require("./milestones");
 const { computePredictionPoints } = require("../gamification/predictionPoints");
 
+const { inQuietHours } = require("./quietHours");
+
 const SITE_URL = process.env.SITE_URL || "https://11votes.com";
 const FCM_BATCH = 500; // sendEachForMulticast's limit
 const GET_ALL_BATCH = 100;
@@ -122,17 +124,22 @@ async function memberUids(db, groupId) {
  * @param {object} db - Firestore.
  * @param {string[]} uids - Candidates.
  * @param {string} milestone - Milestone / preference key.
- * @return {Promise<string[]>} uids with push on and the milestone not off.
+ * @param {Date} [now] - For tests; quiet hours are checked against it.
+ * @return {Promise<string[]>} uids with push on, the milestone not off, and
+ *   not inside their quiet hours.
  */
-async function optedIn(db, uids, milestone) {
+async function optedIn(db, uids, milestone, now = new Date()) {
   const out = [];
   for (const batch of chunk(uids, GET_ALL_BATCH)) {
     const refs = batch.map((uid) => db.collection("users").doc(uid));
-    const docs = await db.getAll(...refs, { fieldMask: ["pushEnabled", "notificationPrefs"] });
+    const docs = await db.getAll(...refs, { fieldMask: ["pushEnabled", "notificationPrefs", "pushQuietHours"] });
     for (const doc of docs) {
       const data = doc.data() || {};
       if (data.pushEnabled !== true) continue;
       if (data.notificationPrefs?.[milestone] === false) continue;
+      // Skipped, not queued: a nudge that lands after the moment has gone
+      // ("ratings are open") is worse than none.
+      if (inQuietHours(data.pushQuietHours, now)) continue;
       out.push(doc.id);
     }
   }

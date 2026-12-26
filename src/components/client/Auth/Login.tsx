@@ -4,6 +4,7 @@ import React from "react";
 import { Box, Typography, Divider, useTheme } from "@mui/material";
 import AuthTabs from "./AuthTabs";
 import GoogleButton from "./GoogleButton";
+import EmailOptIn from "./EmailOptIn";
 
 interface LoginProps {
   groupId?: string;
@@ -78,6 +79,8 @@ export default function Login({
         redirectTo={redirectTo}
         onSuccess={onSuccess}
       />
+
+      <EmailOptIn />
 
       {isSignupOnly && (
         <Typography

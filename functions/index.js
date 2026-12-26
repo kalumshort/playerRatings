@@ -57,6 +57,8 @@ const { applySeasonPickWrite, resolveSeasonPicks } = require("./seasonPicks/pick
 const mates = require("./mates/mates");
 const clubStore = require("./clubs/clubStore");
 const clubBilling = require("./clubs/billing");
+const emailJobs = require("./email/emailJobs");
+const { verifyUnsubscribe } = require("./email/content");
 const {
   processMatchMilestones,
   processClosingSoon,
@@ -164,7 +166,7 @@ exports.createUserDoc = onCall(
       );
     }
 
-    const { displayName, photoURL, providerId } = request.data ?? {};
+    const { displayName, photoURL, providerId, emailOptIn } = request.data ?? {};
     const email = request.auth.token?.email || request.data?.email;
 
     if (!email) {
@@ -186,6 +188,16 @@ exports.createUserDoc = onCall(
           displayName: displayName || null, // Optional field
           photoURL: photoURL || null, // Optional field
           providerId: providerId || null, // Optional field
+          // The sign-up tickbox (unticked by default). Only ever written as
+          // a yes: a repeat call must not clear what Settings later set.
+          ...(emailOptIn === true ? {
+            emailPrefs: {
+              weeklyRecap: true,
+              streak: true,
+              consentAt: Timestamp.now(),
+              consentSource: "signup",
+            },
+          } : {}),
         },
         { merge: true },
       );
@@ -2096,6 +2108,87 @@ exports.stripeWebhook = onRequest(
     } catch (error) {
       logger.error("[stripe] handling failed", { id: event.id, type: event.type, error });
       res.status(500).send("Failed");
+    }
+  },
+);
+
+// ─── EMAIL ──────────────────────────────────────────────────────────────────
+// Opt-in lifecycle email through Resend. Set the secrets with
+//   firebase functions:secrets:set RESEND_API_KEY
+//   firebase functions:secrets:set EMAIL_UNSUB_SECRET   (any long random string)
+// The sending domain (11votes.com) must be verified in Resend.
+const RESEND_API_KEY = defineSecret("RESEND_API_KEY");
+const EMAIL_UNSUB_SECRET = defineSecret("EMAIL_UNSUB_SECRET");
+const unsubscribeBase = () =>
+  `https://us-central1-${process.env.GCLOUD_PROJECT || "player-ratings-ef06c"}.cloudfunctions.net/emailUnsubscribe`;
+
+const emailJobOptions = (schedule) => ({
+  schedule,
+  timeZone: "Europe/London",
+  timeoutSeconds: 540,
+  memory: "256MiB",
+  secrets: [RESEND_API_KEY, EMAIL_UNSUB_SECRET],
+});
+
+const emailContext = async () => ({
+  send: emailJobs.resendSender(RESEND_API_KEY.value()),
+  secret: EMAIL_UNSUB_SECRET.value(),
+  unsubscribeBase: unsubscribeBase(),
+  season: String(await currentSeason(db, { logger })),
+  logger,
+});
+
+exports.sendWeeklyRecap = onSchedule(emailJobOptions("every monday 10:00"), async () => {
+  const summary = await emailJobs.runWeeklyRecap(db, await emailContext());
+  logger.info("[email] weekly recap", summary);
+});
+
+exports.sendStreakReminders = onSchedule(emailJobOptions("every day 09:30"), async () => {
+  const summary = await emailJobs.runStreakReminders(db, await emailContext());
+  logger.info("[email] streak reminders", summary);
+});
+
+const unsubscribePage = (title, body, form = "") => `<!doctype html><html lang="en-GB"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} | 11Votes</title></head>
+<body style="margin:0;background:#09090B;color:#FAFAFA;font-family:Arial,Helvetica,sans-serif">
+<main style="max-width:440px;margin:15vh auto;padding:0 20px">
+<p style="color:#93BFEC;font-weight:700;letter-spacing:6px;font-size:12px">11VOTES</p>
+<h1 style="font-size:24px">${escapeHtml(title)}</h1><p style="color:#A1A1AA;line-height:1.6">${escapeHtml(body)}</p>${form}
+<p><a href="https://11votes.com/profile" style="color:#93BFEC">Change your emails in Settings</a></p></main></body></html>`;
+
+// The link in every email. GET asks for a click, so link scanners can't
+// unsubscribe anyone. POST does it, which is also the one-click route mail
+// apps use from the List-Unsubscribe-Post header.
+exports.emailUnsubscribe = onRequest(
+  { maxInstances: MAX_INSTANCES, secrets: [EMAIL_UNSUB_SECRET] },
+  async (req, res) => {
+    const uid = String(req.query.u || "");
+    const kind = String(req.query.k || "");
+    const token = String(req.query.t || "");
+    const label = kind === "streak" ? "streak reminders" : "the weekly recap";
+    if (!verifyUnsubscribe(uid, kind, token, EMAIL_UNSUB_SECRET.value())) {
+      res.status(400).send(unsubscribePage("That link doesn't work", "It may be incomplete. You can turn emails off in Settings."));
+      return;
+    }
+    if (req.method === "GET") {
+      const action = `?u=${encodeURIComponent(uid)}&k=${encodeURIComponent(kind)}&t=${encodeURIComponent(token)}`;
+      res.send(unsubscribePage(
+        `Stop ${label}?`,
+        "You'll stop getting this email. Your account and your votes aren't affected.",
+        `<form method="post" action="${escapeHtml(action)}"><button style="background:#93BFEC;color:#09090B;border:0;border-radius:8px;padding:12px 20px;font-weight:800;cursor:pointer">Unsubscribe</button></form>`,
+      ));
+      return;
+    }
+    if (req.method !== "POST") {
+      res.status(405).send("Method not allowed");
+      return;
+    }
+    try {
+      await emailJobs.unsubscribe(db, uid, kind);
+      res.send(unsubscribePage("You're unsubscribed", `You won't get ${label} any more.`));
+    } catch (error) {
+      logger.error("[email] unsubscribe failed", error);
+      res.status(500).send(unsubscribePage("Something went wrong", "Try again, or turn emails off in Settings."));
     }
   },
 );

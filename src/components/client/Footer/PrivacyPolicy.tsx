@@ -201,6 +201,12 @@ export default function PrivacyPolicyPage() {
           shared with them.
         </Paragraph>
         <Paragraph>
+          If you ask for emails (the weekly recap or streak reminders), we send
+          them through <strong>Resend</strong>, which receives your email
+          address and the email itself, and nothing else. Emails are off unless
+          you turn them on, and every one has an unsubscribe link.
+        </Paragraph>
+        <Paragraph>
           If you upgrade a private club to Pro, payment is handled by{" "}
           <strong>Stripe</strong>. You enter your card details on Stripe&apos;s
           own checkout page, and we never see or store them. We keep only
