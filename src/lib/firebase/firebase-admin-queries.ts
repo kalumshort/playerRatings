@@ -31,6 +31,7 @@ import {
 import { summariseSeason, type CompetitionRecord } from "@/lib/utils/football-logic";
 import { competitionById } from "@/lib/config/competitions";
 import { buildManagerSeasons, type ManagerSeason } from "@/lib/manager/approval";
+import { buildMonthlyAwards, type MonthAward } from "@/lib/awards/awards";
 import { sortPolls, type TransferPoll } from "@/lib/transfers/polls";
 import { slimFixtures } from "@/lib/seo/slimFixtures";
 import {
@@ -1137,6 +1138,15 @@ export async function getFullTimeStoryServer(
  * than a query: it returns those missing parents too.
  */
 async function loadManagerRatings(groupId: string, season: string) {
+  return loadRatingHistory(groupId, season, (id) => id.startsWith("coach_"));
+}
+
+/** Per-match rating totals for every rated id that passes `keep`. */
+async function loadRatingHistory(
+  groupId: string,
+  season: string,
+  keep: (id: string) => boolean,
+) {
   const out: Record<string, Record<string, { totalRating: number; totalSubmits: number }>> = {};
   const playersRef = adminDb
     .collection("groups")
@@ -1144,9 +1154,7 @@ async function loadManagerRatings(groupId: string, season: string) {
     .collection("seasons")
     .doc(String(season))
     .collection("players");
-  const refs = (await playersRef.listDocuments()).filter((r) =>
-    r.id.startsWith("coach_"),
-  );
+  const refs = (await playersRef.listDocuments()).filter((r) => keep(r.id));
   await Promise.all(
     refs.map(async (ref) => {
       const snap = await ref.collection("matches").get();
@@ -1189,6 +1197,31 @@ export const getManagerSeasonsServer = cache(
       },
       ["manager-seasons", String(groupId), String(clubId), String(season)],
       { revalidate: 600 },
+    )(),
+);
+
+/**
+ * Fan Player of the Month for each month of the season, newest first. Cached
+ * for an hour: it reads every player's rating history.
+ */
+export const getMonthlyAwardsServer = cache(
+  (groupId: string, clubId: string, season: string) =>
+    unstable_cache(
+      async (): Promise<MonthAward[]> => {
+        try {
+          const [ratings, fixtures, names] = await Promise.all([
+            loadRatingHistory(groupId, season, (id) => !id.startsWith("coach_")),
+            getClubFixtureSummariesServer(clubId, season),
+            getSeasonSquadNamesServer(clubId, season),
+          ]);
+          return buildMonthlyAwards({ ratings, fixtures, names });
+        } catch (error) {
+          console.error("❌ Monthly awards read failed:", error);
+          return [];
+        }
+      },
+      ["monthly-awards", String(groupId), String(clubId), String(season)],
+      { revalidate: 3600 },
     )(),
 );
 

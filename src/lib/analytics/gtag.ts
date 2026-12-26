@@ -194,7 +194,8 @@ export type AnalyticsEvent =
   // Retention
   | "push_prompt_shown"
   | "push_enabled"
-  | "pwa_installed";
+  | "pwa_installed"
+  | "public_profile_toggled";
 
 /**
  * Fire an event. Safe to call from anywhere, at any time: it no-ops when

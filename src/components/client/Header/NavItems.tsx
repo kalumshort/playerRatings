@@ -11,6 +11,8 @@ import {
   ArrowLeftRight,
   Target,
   Users,
+  Award,
+  Star,
 } from "lucide-react";
 
 /**
@@ -62,6 +64,11 @@ export const getNavItems = (clubSlug, { isAuthed = true } = {}) => {
       path: `/${clubSlug}/manager`,
     },
     {
+      text: "Player of the Month",
+      icon: <Award size={20} />,
+      path: `/${clubSlug}/awards`,
+    },
+    {
       text: "Season Predictions",
       icon: <Target size={20} />,
       path: `/${clubSlug}/predictions`,
@@ -78,6 +85,9 @@ export const getNavItems = (clubSlug, { isAuthed = true } = {}) => {
       icon: <Medal size={20} />,
       path: `/${clubSlug}/fans`,
     },
+    ...(isAuthed
+      ? [{ text: "My Season", icon: <Star size={20} />, path: `/${clubSlug}/my-season` }]
+      : []),
     { text: "Mates Leagues", icon: <Users size={20} />, path: `/mates` },
     ...(isAuthed
       ? [{ text: "Settings", icon: <User size={20} />, path: `/profile` }]

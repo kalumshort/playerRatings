@@ -43,6 +43,7 @@ export interface UserProgress {
   predictionsResolved: number;
   /** Longest run of club matches taken part in this season. */
   bestStreak: number;
+  referralsQualified: number;
 }
 
 const EMPTY_PROGRESS: UserProgress = {
@@ -53,6 +54,7 @@ const EMPTY_PROGRESS: UserProgress = {
   predictionPoints: 0,
   predictionsResolved: 0,
   bestStreak: 0,
+  referralsQualified: 0,
 };
 
 const toEntry = (doc: FirebaseFirestore.QueryDocumentSnapshot, i: number) => {
@@ -256,6 +258,7 @@ export const getUserProgress = cache(
         predictionPoints: Number(row?.predictionPoints) || 0,
         predictionsResolved: Number(row?.predictionsResolved) || 0,
         bestStreak: Number(row?.bestStreak) || 0,
+        referralsQualified: Number(row?.referralsQualified) || 0,
       };
     } catch (error) {
       console.error("❌ User progress read failed:", error);
