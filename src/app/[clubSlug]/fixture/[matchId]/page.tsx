@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Box } from "@mui/material";
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -5,6 +7,7 @@ import {
   getFixtureByIdServer,
   getFullTimeStoryServer,
   getGroupBySlugServer,
+  getClubDirectoryServer,
   getMatchPlayerRatingsServer,
   getMatchPredictionsServer,
   getSeasonSquadNamesServer,
@@ -20,6 +23,7 @@ import {
   archivedClubSeason,
   isArchivedSeason,
   resolveSeason,
+  CURRENT_SEASON,
 } from "@/lib/config/season";
 import JsonLd from "@/components/seo/JsonLd";
 import { breadcrumbJsonLd, sportsEventJsonLd } from "@/lib/seo/jsonLd";
@@ -179,6 +183,20 @@ export default async function FixturePage({
     : [null, null];
   const clubName = group.name || group.groupName || fixture.teams.home.name;
 
+  // Both clubs on 11Votes: link to the side-by-side page (current season only,
+  // public hubs only, where the other side's numbers are public too).
+  let otherSide: { name: string } | null = null;
+  if (isPublic && season === CURRENT_SEASON) {
+    const directory = await getClubDirectoryServer();
+    const ids = new Set(directory.clubs.map((c) => String(c.teamId)));
+    const ownId = String(group.groupClubId ?? group.id);
+    const homeId = String(fixture.teams.home.id);
+    const awayId = String(fixture.teams.away.id);
+    if (ids.has(homeId) && ids.has(awayId) && (ownId === homeId || ownId === awayId)) {
+      otherSide = { name: ownId === homeId ? fixture.teams.away.name : fixture.teams.home.name };
+    }
+  }
+
   return (
     <>
       <JsonLd
@@ -224,6 +242,13 @@ export default async function FixturePage({
           clubSlug={clubSlug}
           matchup={`${fixture.teams.home.name} v ${fixture.teams.away.name}`}
         />
+      )}
+      {otherSide && (
+        <Box sx={{ maxWidth: 900, mx: "auto", px: 2, pb: 4, textAlign: "center" }}>
+          <Link href={`/match/${matchId}`} style={{ color: "inherit", fontWeight: 700 }}>
+            How did {otherSide.name} fans call it? See both sides →
+          </Link>
+        </Box>
       )}
     </>
   );

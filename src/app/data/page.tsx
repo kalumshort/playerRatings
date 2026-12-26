@@ -92,8 +92,35 @@ export default function DataPage() {
             fans&apos; verdict on every player. For example, <a href="/arsenal/manager">/arsenal/manager</a>.
           </Typography>
           <Typography>
+            <code>/[club]/awards</code> names the fans&apos; Player of the Month, and{" "}
+            <code>/match/[id]</code> shows both clubs&apos; fans side by side when both are on 11Votes.
+          </Typography>
+          <Typography>
             Each page has a share image with the headline figure, ready to embed in an article or post.
           </Typography>
+        </Section>
+
+        <Section title="Embed your club's fan ratings">
+          <Typography>
+            Run a fan blog or club site? Paste this where you want the fans&apos; ratings from your
+            club&apos;s latest match. It updates itself after every game. Swap <code>arsenal</code> for
+            your club, as it appears in its 11Votes address.
+          </Typography>
+          <Box
+            component="pre"
+            sx={{
+              m: 0,
+              p: 1.5,
+              borderRadius: 1.25,
+              bgcolor: "background.default",
+              border: 1,
+              borderColor: "divider",
+              overflowX: "auto",
+              fontSize: "0.8rem",
+            }}
+          >
+            {`<iframe src="https://11votes.com/embed/arsenal" width="360" height="430" style="border:0" title="Fan ratings by 11Votes" loading="lazy"></iframe>`}
+          </Box>
         </Section>
 
         <Section title="Citing and licensing">
