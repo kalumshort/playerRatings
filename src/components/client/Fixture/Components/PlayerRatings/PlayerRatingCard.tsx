@@ -67,14 +67,14 @@ function PlayerRatingCardBase({
   // Only "YOUR VOTE" is optimistic — TEAM AVG stays on real data.
   const [optimisticRating, setOptimisticRating] = useState<number | null>(null);
 
-  // firestore.rules dedupes repeat ratings with permission-denied; before this
-  // the rejection was swallowed and the tap simply did nothing.
+  // A failed save rolls back below, so the fan never sees a score that
+  // didn't persist.
   const {
     run: submitRating,
     pending: isSubmitting,
     error: submitError,
   } = useAsyncAction(handlePlayerRatingSubmit, {
-    errorMessage: "You've already rated this player.",
+    errorMessage: "That rating didn't save. Try again.",
   });
 
   // Roll back on rejection so the user lands back on the input rather than

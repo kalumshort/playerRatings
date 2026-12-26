@@ -276,105 +276,61 @@ async function main() {
       ),
     ));
 
-  console.log("\nRating validation (#4)");
-  await it("member CANNOT create a rating with a negative total", () =>
+  // Sprint 7: ratings, the MOTM tally, live stats, moods and reactions are
+  // computed server-side from one doc per fan. No client writes a total.
+  console.log("\nRating and MOTM totals are server-only");
+  await it("member CANNOT write a match rating total", () =>
     assertFails(
-      setDoc(
-        doc(member, p.matchPlayer(PRIV)),
-        { totalSubmits: increment(1), totalRating: increment(-1000) },
-        { merge: true },
-      ),
+      setDoc(doc(member, p.matchPlayer(PUB)), { totalSubmits: increment(1), totalRating: increment(7) }, { merge: true }),
     ));
-  await it("member CANNOT create a rating above 10", () =>
+  await it("member CANNOT write a player's season total", () =>
     assertFails(
-      setDoc(
-        doc(member, p.matchPlayer(PRIV)),
-        { totalSubmits: increment(1), totalRating: increment(50) },
-        { merge: true },
-      ),
+      setDoc(doc(member, `groups/${PUB}/seasons/${YEAR}/players/${PLAYER}`), { totalSubmits: 1, totalRating: 7 }, { merge: true }),
     ));
-  await it("member CANNOT smuggle an extra field onto a rating doc", () =>
+  await it("member CANNOT write a player's match history", () =>
     assertFails(
-      setDoc(
-        doc(member, p.matchPlayer(PRIV)),
-        { totalSubmits: increment(1), totalRating: increment(7), hacked: true },
-        { merge: true },
-      ),
+      setDoc(doc(member, `groups/${PUB}/seasons/${YEAR}/players/${PLAYER}/matches/${MATCH}`), { totalSubmits: 1, totalRating: 7 }, { merge: true }),
     ));
-
-  console.log("\nOne vote per user (#3)");
-  await it("member CAN submit a rating once", () =>
-    assertSucceeds(ratingBatch(member, PUB)));
-  await it("member CANNOT submit a rating for the same player twice", () =>
-    assertFails(ratingBatch(member, PUB)));
-  await it("member CAN still rate a different player", () =>
+  await it("member CANNOT write the MOTM tally", () =>
+    assertFails(setDoc(doc(member, p.matchRatings(PUB)), motmVote(PLAYER), { merge: true })));
+  await it("owner CANNOT write the MOTM tally", () =>
+    assertFails(setDoc(doc(owner, p.matchRatings(PRIV)), motmVote(PLAYER), { merge: true })));
+  await it("member CAN record ratings and an MOTM vote on their own match doc", () =>
     assertSucceeds(
-      (() => {
-        const batch = writeBatch(member);
-        const bump = { totalSubmits: increment(1), totalRating: increment(8) };
-        batch.set(
-          doc(member, `groups/${PUB}/seasons/${YEAR}/playerRatings/${MATCH}/players/p2`),
-          bump,
-          { merge: true },
-        );
-        batch.set(
-          doc(member, p.userMatch(MEMBER, PUB)),
-          { players: { p2: 8 } },
-          { merge: true },
-        );
-        return batch.commit();
-      })(),
-    ));
-  // handleMatchMotmVote commits both documents in ONE batch. It used to fire
-  // them as two independent promises, which let them diverge: if the group
-  // tally landed but the user doc didn't, `motmVote` stayed absent, so
-  // notYetVotedMotm() still passed and the same member could vote again.
-  // These tests mirror the batched shape so that regression can't come back.
-  const motmBatch = (db, playerId) => {
-    const batch = writeBatch(db);
-    batch.set(doc(db, p.matchRatings(PUB)), motmVote(playerId), {
-      merge: true,
-    });
-    batch.set(
-      doc(db, p.userMatch(MEMBER, PUB)),
-      { motmVote: playerId, ratingsSubmitted: true },
-      { merge: true },
-    );
-    return batch.commit();
-  };
-
-  await it("member CAN vote MOTM once (batched shape)", () =>
-    assertSucceeds(motmBatch(member, PLAYER)));
-  // The double-count this batch exists to prevent: the first commit wrote
-  // motmVote onto the user doc, so notYetVotedMotm() now denies the whole batch.
-  await it("member CANNOT vote MOTM twice (batch denied as a unit)", () =>
-    assertFails(motmBatch(member, "p2")));
-  await it("member CANNOT bump the tally alone after voting", () =>
-    assertFails(
-      setDoc(doc(member, p.matchRatings(PUB)), motmVote("p2"), {
-        merge: true,
-      }),
+      setDoc(doc(member, p.userMatch(MEMBER, PUB)), { players: { [PLAYER]: 8 }, motmVote: PLAYER }, { merge: true }),
     ));
 
-  console.log("\nMOTM tally scope (#2)");
-  await it("member CANNOT write a foreign key onto the MOTM doc", () =>
+  console.log("\nLive totals are server-only");
+  await it("member CANNOT write live player stats", () =>
+    assertFails(setDoc(doc(member, p.liveStats(PRIV)), { totals: { [PLAYER]: { hot: increment(1) } } }, { merge: true })));
+  await it("member CANNOT write the mood chart", () =>
+    assertFails(setDoc(doc(member, p.moods(PRIV)), { 12: { happy: increment(1) } }, { merge: true })));
+  await it("member CANNOT write reaction counts", () =>
     assertFails(
-      setDoc(
-        doc(member, p.matchRatings(PRIV)),
-        { ...motmVote(PLAYER), injected: 1 },
-        { merge: true },
-      ),
-    ));
-  await it("stale field name `motmVotes` is now rejected", () =>
-    assertFails(
-      setDoc(
-        doc(member, p.matchRatings(PRIV)),
-        { motmVotes: { [PLAYER]: increment(1) } },
-        { merge: true },
-      ),
+      setDoc(doc(member, `groups/${PRIV}/seasons/${YEAR}/eventsReactions/${MATCH}`), { "12_Goal_1": { "🔥": increment(1) } }, { merge: true }),
     ));
 
-  console.log("\nDeletes are denied (#5)");
+  console.log("\nFans' own mood and reaction docs");
+  const moodFan = (g, uid) => `groups/${g}/seasons/${YEAR}/fixtureMoods/${MATCH}/fans/${uid}`;
+  const reactFan = (g, uid) => `groups/${g}/seasons/${YEAR}/eventsReactions/${MATCH}/fans/${uid}`;
+  await it("member CAN tap a mood", () =>
+    assertSucceeds(setDoc(doc(member, moodFan(PUB, MEMBER)), { taps: { 12: "happy" } }, { merge: true })));
+  await it("member CAN tap another minute", () =>
+    assertSucceeds(setDoc(doc(member, moodFan(PUB, MEMBER)), { taps: { 13: "nervous" } }, { merge: true })));
+  await it("member CANNOT add other fields to their mood doc", () =>
+    assertFails(setDoc(doc(member, moodFan(PUB, MEMBER)), { taps: { 14: "sad" }, weight: 50 }, { merge: true })));
+  await it("member CANNOT write another fan's mood doc", () =>
+    assertFails(setDoc(doc(member, moodFan(PRIV, ADMIN)), { taps: { 12: "happy" } }, { merge: true })));
+  await it("outsider CANNOT tap a mood in a public club", () =>
+    assertFails(setDoc(doc(outsider, moodFan(PUB, OUTSIDER)), { taps: { 12: "happy" } }, { merge: true })));
+  await it("member CAN react to an event", () =>
+    assertSucceeds(setDoc(doc(member, reactFan(PUB, MEMBER)), { reactions: { "12_Goal_1": "🔥" } }, { merge: true })));
+  await it("member CANNOT react as someone else", () =>
+    assertFails(setDoc(doc(member, reactFan(PUB, OUTSIDER)), { reactions: { "12_Goal_1": "🔥" } }, { merge: true })));
+  await it("member CANNOT delete their reactions", () =>
+    assertFails(deleteDoc(doc(member, reactFan(PUB, MEMBER)))));
+
+  console.log("\nDeletes are denied");
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(doc(db, p.liveStats(PUB)), { totals: {} });
@@ -390,24 +346,6 @@ async function main() {
     assertFails(deleteDoc(doc(member, p.predictions(PUB)))));
   await it("member CANNOT delete a rating aggregate", () =>
     assertFails(deleteDoc(doc(member, p.matchPlayer(PUB)))));
-
-  console.log("\nLive stats + moods still work for members");
-  await it("member CAN write a live player stat", () =>
-    assertSucceeds(
-      setDoc(
-        doc(member, p.liveStats(PRIV)),
-        { totals: { [PLAYER]: { hot: increment(1) } } },
-        { merge: true },
-      ),
-    ));
-  await it("member CAN write a fixture mood", () =>
-    assertSucceeds(
-      setDoc(
-        doc(member, p.moods(PRIV)),
-        { 12: { buzzing: increment(1) } },
-        { merge: true },
-      ),
-    ));
 
   // The dedup behind live manager mode. A fan holds one stance per player, and
   // the only part rules can actually enforce is WHOSE doc you may write — so
@@ -426,6 +364,10 @@ async function main() {
         { stances: { [PLAYER]: { mood: "cold", moodMinute: 61 } } },
         { merge: true },
       ),
+    ));
+  await it("member CANNOT add other fields to their stance doc", () =>
+    assertFails(
+      setDoc(doc(member, p.liveVoter(PRIV, MEMBER)), { ...stance, voterCount: 99 }, { merge: true }),
     ));
   await it("member CANNOT write another member's stance doc", () =>
     assertFails(

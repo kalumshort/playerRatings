@@ -39,6 +39,13 @@ const { applyXpDelta } = require("./gamification/progressStore");
 const { applyPredictionDelta } = require("./gamification/predictionStore");
 const { runGamificationReconcile } = require("./gamification/reconcileJob");
 const {
+  activityRef,
+  applyLiveWrite,
+  applyRatingWrite,
+  kickoffOf,
+  verifiedMatchDoc,
+} = require("./gamification/liveStore");
+const {
   applyPollVote,
   createAdminPoll,
   rebuildPollTallies,
@@ -245,11 +252,32 @@ exports.onUserMatchWrite = onDocumentWritten(
       });
     }
 
+    // Ratings and the Fan MOTM vote, from the same doc. Same rules as above.
+    try {
+      await applyRatingWrite({ db, uid, groupId, season, matchId, before, after });
+    } catch (error) {
+      logger.error("[ratings] aggregate update failed", {
+        uid,
+        groupId,
+        season,
+        matchId,
+        error: error.message,
+      });
+    }
+
     try {
       // The delta between two runs of a pure function. Deleting the doc
-      // (after === null) correctly withdraws the XP it had earned.
-      const xpBefore = computeMatchXp(before).xp;
-      const xpAfter = computeMatchXp(after).xp;
+      // (after === null) correctly withdraws the XP it had earned. The live
+      // counters on the doc are self-reported, so both sides use the
+      // server-verified counts instead (read once, shared).
+      const key = { uid, groupId, season, matchId };
+      const known = {};
+      if ([before, after].some((d) => d && ["liveVotes", "moodTaps", "reactions"].some((f) => Number(d[f]) > 0))) {
+        known.kickoff = await kickoffOf(db, season, matchId);
+        known.activity = (await activityRef(db, key).get()).data() ?? null;
+      }
+      const xpBefore = computeMatchXp(await verifiedMatchDoc(db, key, before, known)).xp;
+      const xpAfter = computeMatchXp(await verifiedMatchDoc(db, key, after, known)).xp;
       const xpDelta = xpAfter - xpBefore;
 
       // Crossing 0 -> positive is the moment this match starts counting as
@@ -561,6 +589,44 @@ exports.scheduledWrappedPush = onSchedule(
   async () => {
     await processWrappedLaunch(db, Date.now(), logger);
   },
+);
+
+// --- LIVE TOTALS -------------------------------------------------------------
+// Live stances, the mood chart and event reactions: each fan writes one doc of
+// their own, and these turn its change into the shared totals the match page
+// reads. Never rethrown, as above: a retry would count the change twice.
+const liveTrigger = (kind, document) => onDocumentWritten(
+  { document, maxInstances: MAX_INSTANCES, memory: "256MiB", timeoutSeconds: 60 },
+  async (event) => {
+    const { uid, groupId, season, matchId } = event.params;
+    try {
+      await applyLiveWrite({
+        db,
+        kind,
+        uid,
+        groupId,
+        season,
+        matchId,
+        before: event.data?.before?.data() ?? null,
+        after: event.data?.after?.data() ?? null,
+      });
+    } catch (error) {
+      logger.error(`[live] ${kind} not counted`, { uid, groupId, matchId, error: error.message });
+    }
+  },
+);
+
+exports.onLiveVoterWrite = liveTrigger(
+  "live",
+  "groups/{groupId}/seasons/{season}/livePlayerStats/{matchId}/voters/{uid}",
+);
+exports.onMoodFanWrite = liveTrigger(
+  "moods",
+  "groups/{groupId}/seasons/{season}/fixtureMoods/{matchId}/fans/{uid}",
+);
+exports.onReactionFanWrite = liveTrigger(
+  "reactions",
+  "groups/{groupId}/seasons/{season}/eventsReactions/{matchId}/fans/{uid}",
 );
 
 // --- TRANSFER POLLS ---------------------------------------------------------

@@ -172,7 +172,7 @@ export default function PlayerRatings({
     },
     {
       successMessage: "Ratings submitted. Thanks for voting!",
-      errorMessage: "You've already submitted your ratings for this match.",
+      errorMessage: "That didn't save. Try again.",
       onSuccess: () => setOpenConfirmDialog(false),
     },
   );

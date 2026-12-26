@@ -338,7 +338,6 @@ export const castLivePlayerVote = async (params: LiveVoteParams) => {
   } = params;
 
   const base = `groups/${groupId}/seasons/${currentYear}/livePlayerStats`;
-  const aggregateRef = doc(clientDB, base, matchId);
   const voterRef = doc(clientDB, base, matchId, "voters", userId);
 
   try {
@@ -354,34 +353,9 @@ export const castLivePlayerVote = async (params: LiveVoteParams) => {
       // only fires on a genuine double-submit.
       if (Object.keys(delta).length === 0) return false;
 
-      const minute = String(timeElapsed ?? 0);
-      const liveDelta: Record<string, any> = {};
-      const historyDelta: Record<string, any> = {};
-
-      Object.entries(delta).forEach(([key, by]) => {
-        liveDelta[key] = increment(by);
-        // History only ever counts up. `subOut` is named `sub` in the
-        // append-only half — that key predates this feature and the Full Time
-        // timeline reads matches that were played before it.
-        if (by > 0) {
-          const historyKey = key === "subOut" ? "sub" : key;
-          historyDelta[historyKey] = increment(1);
-        }
-      });
-
-      const isFirstStance = !voterSnap.exists();
-
-      const aggregatePayload: Record<string, any> = {
-        live: { [playerId]: liveDelta },
-      };
-      if (Object.keys(historyDelta).length > 0) {
-        aggregatePayload.totals = { [playerId]: historyDelta };
-        aggregatePayload[minute] = { [playerId]: historyDelta };
-      }
-      if (isFirstStance) aggregatePayload.voterCount = increment(1);
-
-      tx.set(aggregateRef, aggregatePayload, { merge: true });
-
+      // The shared totals (live, history, voterCount) are computed from this
+      // doc by the onLiveVoterWrite trigger; the client writes only its own
+      // stance.
       txUpdateOrSet(tx, voterRef, voterSnap, {
         joinedAt: voterSnap.data()?.joinedAt ?? (Number(timeElapsed) || 0),
         stances: {
@@ -421,15 +395,17 @@ export const handleFixtureMood = async (params: {
   const { groupId, currentYear, matchId, timeElapsed, moodKey } = params;
   validateParams({ groupId, currentYear, matchId, moodKey });
 
-  const docRef = doc(
-    clientDB,
-    `groups/${groupId}/seasons/${currentYear}/fixtureMoods`,
-    matchId,
-  );
-
+  // One mood per fan per minute: the fan's own doc, which onMoodFanWrite turns
+  // into the shared chart. A second tap in the same minute changes the mood
+  // rather than counting twice.
+  if (!params.userId) return;
   const result = await setDoc(
-    docRef,
-    { [String(timeElapsed || 0)]: { [moodKey]: increment(1) } },
+    doc(
+      clientDB,
+      `groups/${groupId}/seasons/${currentYear}/fixtureMoods/${matchId}/fans`,
+      params.userId,
+    ),
+    { taps: { [String(timeElapsed || 0)]: moodKey } },
     { merge: true },
   );
 
@@ -451,22 +427,17 @@ export const handleEventReaction = async (params: {
 }) => {
   const { groupId, currentYear, matchId, event, moodKey, eventKey } = params;
 
-  // 1. Create the unique identifier
-
-  // 2. Reference the new path
-  const docRef = doc(
-    clientDB,
-    `groups/${groupId}/seasons/${currentYear}/eventsReactions`,
-    matchId,
-  );
-
+  // One reaction per fan per event, changeable: the fan's own doc, which
+  // onReactionFanWrite turns into the shared counts.
+  void event;
+  if (!params.userId) return;
   const result = await setDoc(
-    docRef,
-    {
-      [eventKey]: {
-        [moodKey]: increment(1),
-      },
-    },
+    doc(
+      clientDB,
+      `groups/${groupId}/seasons/${currentYear}/eventsReactions/${matchId}/fans`,
+      params.userId,
+    ),
+    { reactions: { [eventKey]: moodKey } },
     { merge: true },
   );
 
@@ -497,22 +468,9 @@ export const handleMatchMotmVote = async (params: {
   validateParams(params);
   const { matchId, playerId, groupId, userId, currentYear } = params;
 
+  // The tally on playerRatings/{matchId} is computed from this doc by the
+  // onUserMatchWrite trigger; the client records only its own vote.
   const batch = writeBatch(clientDB);
-
-  batch.set(
-    doc(
-      clientDB,
-      `groups/${groupId}/seasons/${currentYear}/playerRatings`,
-      matchId,
-    ),
-    {
-      motmTotalVotes: increment(1),
-      playerVotes: {
-        [playerId]: increment(1),
-      },
-    },
-    { merge: true },
-  );
 
   // No createdAt stamp, matching how handlePlayerRatingSubmit writes this same
   // document — the per-player ratings always land first, so it already exists.
@@ -541,8 +499,6 @@ export const handleMatchMotmVote = async (params: {
     return { success: true };
   } catch (error: any) {
     console.error("❌ MOTM Vote Batch Failed:", error);
-    // Preserve error.code — rules dedupe repeat votes with permission-denied,
-    // which the UI reports as "you've already submitted this".
     throw error;
   }
 };
@@ -559,41 +515,12 @@ export const handlePlayerRatingSubmit = async (data: any) => {
   const uId = String(userId);
   const year = String(currentYear);
 
-  batch.set(
-    doc(
-      clientDB,
-      `groups/${gId}/seasons/${year}/playerRatings/${mId}/players`,
-      pId,
-    ),
-    {
-      totalSubmits: increment(1),
-      totalRating: increment(rating),
-    },
-    { merge: true },
-  );
-
+  // The match average, the player's history and season total are computed
+  // from this doc by the onUserMatchWrite trigger.
   batch.set(
     doc(clientDB, `users/${uId}/groups/${gId}/seasons/${year}/matches`, mId),
     {
       players: { [pId]: rating },
-    },
-    { merge: true },
-  );
-
-  batch.set(
-    doc(clientDB, `groups/${gId}/seasons/${year}/players/${pId}/matches`, mId),
-    {
-      totalSubmits: increment(1),
-      totalRating: increment(rating),
-    },
-    { merge: true },
-  );
-
-  batch.set(
-    doc(clientDB, `groups/${gId}/seasons/${year}/players`, pId),
-    {
-      totalSubmits: increment(1),
-      totalRating: increment(rating),
     },
     { merge: true },
   );
@@ -614,8 +541,6 @@ export const handlePlayerRatingSubmit = async (data: any) => {
     return { success: true };
   } catch (error: any) {
     console.error("❌ Firestore Batch Failed:", error);
-    // Preserve error.code — rules dedupe repeat ratings with permission-denied,
-    // which the UI reports as "you've already submitted this".
     throw error;
   }
 };

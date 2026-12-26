@@ -13,9 +13,8 @@ rules_version = '2';
 //  - Roles are mutually exclusive subcollections (members | admins | owners),
 //    written by addMemberToGroup() in functions/helperFunctions.js. An admin has
 //    NO members doc, so every permission check ORs the three.
-//  - Client writes to vote aggregates are bounded per write AND deduped against
-//    the user's own match document. See the get()/exists() budget note at the
-//    bottom before adding another lookup.
+//  - Every vote total is server-computed from one doc per fan. Clients never
+//    write an aggregate.
 // =============================================================================
 
 service cloud.firestore {
@@ -72,58 +71,6 @@ service cloud.firestore {
 
     // --- SECURITY VALIDATIONS (REUSABLE) ---
 
-    // The user's own record of what they did in this match. It is written in the
-    // same writeBatch as the aggregates, and rules get() sees pre-batch state,
-    // so the first submission passes and repeats are denied.
-    function userMatchData(groupId, seasonId, matchId) {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)/groups/$(groupId)/seasons/$(seasonId)/matches/$(matchId));
-    }
-
-    function notYetRated(groupId, seasonId, matchId, playerId) {
-      let d = userMatchData(groupId, seasonId, matchId);
-      return d == null
-          || !('players' in d.data)
-          || !(playerId in d.data.players);
-    }
-
-    function notYetVotedMotm(groupId, seasonId, matchId) {
-      let d = userMatchData(groupId, seasonId, matchId);
-      return d == null || !('motmVote' in d.data);
-    }
-
-    // Rating aggregates hold exactly { totalSubmits, totalRating }.
-    // - Create: first vote, rating within 0..10.
-    // - Update: submits +1 exactly, rating up by at most 10, never down.
-    // request.resource is null on delete, so this denies deletes explicitly
-    // rather than relying on an evaluation error.
-    function isValidRatingUpdate() {
-      return request.resource != null
-        && request.resource.data.totalSubmits is number
-        && request.resource.data.totalRating is number
-        && (
-          (resource == null
-            && request.resource.data.totalSubmits == 1
-            && request.resource.data.totalRating >= 0
-            && request.resource.data.totalRating <= 10
-            && request.resource.data.keys().hasOnly(['totalSubmits', 'totalRating']))
-          ||
-          (resource != null
-            && request.resource.data.totalSubmits == resource.data.totalSubmits + 1
-            && request.resource.data.totalRating >= resource.data.totalRating
-            && (request.resource.data.totalRating - resource.data.totalRating) <= 10
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalSubmits', 'totalRating']))
-        );
-    }
-
-    // Restrict a write to an allow-list of keys on both create and update.
-    function touchesOnly(allowed) {
-      return request.resource != null && (
-        resource == null
-          ? request.resource.data.keys().hasOnly(allowed)
-          : request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed)
-      );
-    }
-
     // A vote on an open poll: { value, updatedAt } and nothing else.
     function isValidPollVote(poll) {
       let v = request.resource.data.get('value', null);
@@ -169,42 +116,30 @@ service cloud.firestore {
       match /seasons/{seasonId} {
         allow read: if canReadGroup(groupId);
 
-        // 1. PLAYER SEASON TOTALS
-        // No matchId in scope here, so per-match dedup is impossible. In the
-        // normal flow this doc is written in the same batch as the match-scoped
-        // docs below, and a batch fails as a unit — so their dedup covers it.
-        // A direct write to this doc alone is still bounded to +1 / +10.
+        // 1-3. RATINGS AND FAN MOTM
+        // Server-computed since Sprint 7. A fan's ratings and MOTM vote live in
+        // their own match doc (users/..., one per fan per match), and the
+        // onUserMatchWrite trigger turns each change into these totals; the
+        // nightly reconcile rebuilds recent matches from source. The client
+        // used to increment these directly, and a member who wrote the totals
+        // without their own doc could repeat the vote indefinitely.
         match /players/{playerId} {
           allow read: if canReadGroup(groupId);
-          allow create, update: if canWriteGroup(groupId) && isValidRatingUpdate();
+          allow write: if false;
 
-          // 2. PLAYER MATCH HISTORY
           match /matches/{matchId} {
             allow read: if canReadGroup(groupId);
-            allow create, update: if canWriteGroup(groupId)
-              && isValidRatingUpdate()
-              && notYetRated(groupId, seasonId, matchId, playerId);
+            allow write: if false;
           }
         }
 
         match /playerRatings/{matchId} {
           allow read: if canReadGroup(groupId);
+          allow write: if false;
 
-          // The match-level doc holds the MOTM tally. These two key names are
-          // what handleMatchMotmVote() actually writes — keep them in sync with
-          // src/lib/firebase/client-actions.ts or voting breaks silently.
-          // A Cloud Function may also write a computed winner here via the Admin
-          // SDK, which bypasses rules.
-          allow create, update: if canWriteGroup(groupId)
-            && touchesOnly(['motmTotalVotes', 'playerVotes'])
-            && notYetVotedMotm(groupId, seasonId, matchId);
-
-          // 3. MATCH RATINGS AGGREGATE (For Community Average)
           match /players/{playerId} {
             allow read: if canReadGroup(groupId);
-            allow create, update: if canWriteGroup(groupId)
-              && isValidRatingUpdate()
-              && notYetRated(groupId, seasonId, matchId, playerId);
+            allow write: if false;
           }
         }
 
@@ -219,36 +154,48 @@ service cloud.firestore {
           allow write: if false;
         }
 
-        // Live stats and moods: low-value counters, but still no deletes.
+        // LIVE STANCES, MOODS AND REACTIONS
+        // Same pattern: each fan writes one doc of their own under the match,
+        // and a trigger (onLiveVoterWrite / onMoodFanWrite / onReactionFanWrite)
+        // keeps the shared totals. Shapes are checked loosely here and strictly
+        // in functions/gamification/liveAggregate.js, which ignores anything
+        // it doesn't recognise. No deletes: history only counts up.
         match /livePlayerStats/{matchId} {
           allow read: if canReadGroup(groupId);
-          allow create, update: if canWriteGroup(groupId);
-        }
+          allow write: if false;
 
-        // One fan's held stance on each player in a live match — the dedup that
-        // makes the aggregate above mean something. Owner-scoped: a member can
-        // only ever write their OWN stance doc, which is the part that IS
-        // enforceable here.
-        //
-        // The aggregate itself stays member-writable because rules cannot see
-        // inside an increment() sentinel, let alone one nested two maps deep —
-        // the same limitation already accepted for predictions/{matchId}. So
-        // this stops casual skew (fifty taps no longer count fifty times) and
-        // makes the percentages honest, but a determined console user can still
-        // forge the aggregate. That is unchanged from before, not a regression.
-        match /livePlayerStats/{matchId}/voters/{userId} {
-          allow read: if isOwner(userId) || canReadGroup(groupId);
-          allow create, update: if isOwner(userId) && canWriteGroup(groupId);
+          match /voters/{userId} {
+            allow read: if isOwner(userId) || canReadGroup(groupId);
+            allow create, update: if isOwner(userId) && canWriteGroup(groupId)
+              && request.resource.data.keys().hasOnly(['joinedAt', 'stances'])
+              && request.resource.data.get('stances', {}) is map;
+          }
         }
 
         match /fixtureMoods/{matchId} {
           allow read: if canReadGroup(groupId);
-          allow create, update: if canWriteGroup(groupId);
+          allow write: if false;
+
+          match /fans/{userId} {
+            allow read: if isOwner(userId);
+            allow create, update: if isOwner(userId) && canWriteGroup(groupId)
+              && request.resource.data.keys().hasOnly(['taps'])
+              && request.resource.data.taps is map
+              && request.resource.data.taps.size() <= 130;
+          }
         }
 
         match /eventsReactions/{matchId} {
           allow read: if canReadGroup(groupId);
-          allow create, update: if canWriteGroup(groupId);
+          allow write: if false;
+
+          match /fans/{userId} {
+            allow read: if isOwner(userId);
+            allow create, update: if isOwner(userId) && canWriteGroup(groupId)
+              && request.resource.data.keys().hasOnly(['reactions'])
+              && request.resource.data.reactions is map
+              && request.resource.data.reactions.size() <= 200;
+          }
         }
 
         match /seasonPredictions/{questionKey} {
@@ -390,23 +337,13 @@ service cloud.firestore {
     //  canReadGroup      = 1 get + up to 3 exists       = 4 of 10
     //  groupInvites read  = 1 get                        = 1 of 10
     //  redemptions read   = 1 get (groupId denormalised) = 1 of 10
-    //  rating batch (4 writes, worst case)
-    //    playerRatings/{m}/players/{p}  3 exists + 1 get = 4
-    //    players/{p}/matches/{m}        3 exists + 1 get = 4
-    //    players/{p}                    3 exists         = 3
-    //    users/... (isOwner)                             = 0
-    //                                             total   11 of 20
+    //  poll vote / live fan doc (1 write) 3 exists + 1 get = 4 of 20
     //
-    //  poll vote (1 write)   3 exists + 1 get           = 4 of 20
-    //
-    //  MOTM batch (2 writes, worst case)
-    //    playerRatings/{m}              3 exists + 1 get = 4
-    //    users/... (isOwner)                             = 0
-    //                                             total    4 of 20
+    // Ratings, MOTM, predictions, live stats, moods and reactions are all
+    // server-computed now, so no client write touches an aggregate.
     //
     // A plain member short-circuits on the first exists(), so the typical cost
-    // is ~5. Adding another per-write lookup, or a fifth write to the rating
-    // batch, needs this recomputed first.
+    // is ~2. Adding another per-write lookup needs this recomputed first.
     // =========================================================
   }
 }

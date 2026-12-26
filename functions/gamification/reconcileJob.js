@@ -6,6 +6,13 @@ const { publishableName, writeSeasonRow } = require("./progressStore");
 const { createMetricsAccumulator, metricsDateKey } = require("./metrics");
 const { addContribution, predictionContribution } = require("./predictionAggregate");
 const { rebuildMatchIds, writeRebuiltAggregates } = require("./predictionStore");
+const { withVerifiedActivity } = require("./liveAggregate");
+const {
+  ACTIVITY_SINCE,
+  addRatingContribution,
+  emptyRatingTotals,
+  writeRebuiltRatings,
+} = require("./liveStore");
 
 /**
  * The weekly board's window: club matches that kicked off in the last seven
@@ -162,6 +169,7 @@ async function runGamificationReconcile({
     totalsFixed: 0,
     fixturesScored: 0,
     predictionAggregatesFixed: 0,
+    ratingAggregatesFixed: 0,
   };
 
   const fixtures = await loadFinishedFixtures(db, seasonKey);
@@ -174,6 +182,8 @@ async function runGamificationReconcile({
   // fan docs this pass already reads. `${groupId}|${matchId}` -> counts.
   const rebuildIds = rebuildMatchIds(fixtures, Math.floor(now.getTime() / 1000));
   const rebuiltPredictions = new Map();
+  // Ratings and MOTM the same way, from the day they moved server-side.
+  const rebuiltRatings = new Map();
 
   const metrics = createMetricsAccumulator({
     nowSeconds: Math.floor(now.getTime() / 1000),
@@ -236,6 +246,9 @@ async function runGamificationReconcile({
     // votes were all withdrawn is still corrected.
     for (const matchId of clubFixtureOrder) {
       if (rebuildIds.has(matchId)) rebuiltPredictions.set(`${groupId}|${matchId}`, new Map());
+      if (rebuildIds.has(matchId) && Number(fixtures.get(matchId)?.timestamp) >= ACTIVITY_SINCE) {
+        rebuiltRatings.set(`${groupId}|${matchId}`, emptyRatingTotals());
+      }
     }
 
     for (const uid of uids) {
@@ -255,6 +268,17 @@ async function runGamificationReconcile({
       if (!matchesSnap) continue;
       summary.users++;
 
+      // What the fan verifiably did live, per match. The live counters on
+      // their own docs are self-reported; XP uses these instead.
+      const activitySnap = await db
+        .collection("serverActivity").doc(uid)
+        .collection("groups").doc(groupId)
+        .collection("seasons").doc(seasonKey)
+        .collection("matches")
+        .get()
+        .catch(() => null);
+      const activity = new Map((activitySnap?.docs ?? []).map((d) => [d.id, d.data()]));
+
       let xp = 0;
       let matchesParticipated = 0;
       let predictionPoints = 0;
@@ -273,8 +297,16 @@ async function runGamificationReconcile({
 
         const rebuilt = rebuiltPredictions.get(`${groupId}|${matchDoc.id}`);
         if (rebuilt) addContribution(rebuilt, predictionContribution(data));
+        const ratingTotals = rebuiltRatings.get(`${groupId}|${matchDoc.id}`);
+        if (ratingTotals) addRatingContribution(ratingTotals, data);
 
-        const { xp: matchXp } = computeMatchXp(data);
+        const kickoff = fixtures.get(matchDoc.id)?.timestamp;
+        const { xp: matchXp } = computeMatchXp(withVerifiedActivity(
+          data,
+          activity.get(matchDoc.id) ?? null,
+          kickoff != null ? Number(kickoff) : null,
+          ACTIVITY_SINCE,
+        ));
         if (matchXp > 0) {
           xp += matchXp;
           matchesParticipated++;
@@ -351,6 +383,12 @@ async function runGamificationReconcile({
     db,
     season: seasonKey,
     rebuilt: rebuiltPredictions,
+    dryRun,
+  });
+  summary.ratingAggregatesFixed = await writeRebuiltRatings({
+    db,
+    season: seasonKey,
+    rebuilt: rebuiltRatings,
     dryRun,
   });
 
