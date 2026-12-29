@@ -8,7 +8,7 @@
  * three; this catches a hand edit that moved one and not the other.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import {
   WRAPPED_OPENS_AT,
@@ -76,6 +76,24 @@ test("open and closed either side of the time", () => {
   const at = "2027-05-30T17:00:00Z";
   assert.equal(isWrappedOpen(at, Date.parse(at) - 1), false);
   assert.equal(isWrappedOpen(at, Date.parse(at)), true);
+});
+
+console.log("\nSigned-in identity\n");
+
+test("no server code trusts an unverified uid cookie", () => {
+  // Sign-in sets only the httpOnly `session` cookie. Reading a plain `uid`
+  // cookie treats every fan as a guest and lets anyone pose as another account.
+  const src = new URL("../src/", import.meta.url);
+  const offenders = readdirSync(src, { recursive: true })
+    .filter((f) => /\.tsx?$/.test(f))
+    .filter((f) => /\.get\(\s*["'`]uid["'`]\s*\)\?*\.value/.test(readFileSync(new URL(f.replaceAll("\\", "/"), src), "utf8")));
+  assert.deepEqual(offenders, []);
+});
+
+test("getUserIdFromSession goes through the verified session", () => {
+  const code = readFileSync(new URL("../src/lib/auth-server.ts", import.meta.url), "utf8");
+  assert.match(code, /await getAuthSession\(\)/);
+  assert.doesNotMatch(code, /next\/headers/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

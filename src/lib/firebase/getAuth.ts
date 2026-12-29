@@ -1,7 +1,10 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { adminAuth } from "@/lib/firebase/admin";
 
-export async function getAuthSession() {
+// Cached per request: the layout, the page and its metadata all ask, and each
+// check is a call to Firebase because of checkRevoked.
+export const getAuthSession = cache(async () => {
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get("session")?.value;
 
@@ -17,4 +20,4 @@ export async function getAuthSession() {
     // Cookie exists but is expired, revoked, or tampered with
     return { isLoggedIn: false, userId: null };
   }
-}
+});
