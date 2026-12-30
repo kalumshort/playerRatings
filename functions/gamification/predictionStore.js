@@ -1,11 +1,10 @@
-const { FieldValue } = require("firebase-admin/firestore");
-
 const {
   contributionDelta,
   flattenAggregate,
   sameAggregate,
   toNested,
 } = require("./predictionAggregate");
+const { queueVotes } = require("./voteQueue");
 
 /**
  * Fixtures that kicked off before this were aggregated by the old client
@@ -40,6 +39,28 @@ async function hasGroupRole(db, groupId, uid) {
 }
 
 /**
+ * hasGroupRole, remembering a yes for five minutes. A busy match is the same
+ * fans voting again and again, and each check is three reads. A no is never
+ * remembered: someone who joins can vote straight away.
+ *
+ * @param {number} [ttlMs] - How long a yes lasts.
+ * @return {function(object, string, string): Promise<boolean>} The check.
+ */
+function cachedGroupRole(ttlMs = 5 * 60 * 1000) {
+  const until = new Map();
+  return async (db, groupId, uid) => {
+    const key = `${groupId}/${uid}`;
+    if ((until.get(key) ?? 0) > Date.now()) return true;
+    const member = await hasGroupRole(db, groupId, uid);
+    if (member) {
+      if (until.size > 20000) until.clear();
+      until.set(key, Date.now() + ttlMs);
+    }
+    return member;
+  };
+}
+
+/**
  * The aggregate doc for one group's match.
  *
  * @param {FirebaseFirestore.Firestore} db - Admin Firestore.
@@ -66,21 +87,23 @@ function predictionsRef(db, groupId, season, matchId) {
  * @param {string} args.matchId - Fixture id.
  * @param {object|null} args.before - Doc before the write.
  * @param {object|null} args.after - Doc after the write.
+ * @param {function(object): Promise<*>} [args.schedule] - See voteQueue.js.
+ * @param {function(object, string, string): Promise<boolean>} [args.isMember] -
+ *   Membership check; the triggers pass a cached one.
  * @return {Promise<object>} `{ applied, reason?, keys? }`: what
  *   happened, for logging and tests.
  */
-async function applyPredictionDelta({ db, uid, groupId, season, matchId, before, after }) {
+async function applyPredictionDelta({
+  db, uid, groupId, season, matchId, before, after, schedule = null, isMember = hasGroupRole,
+}) {
   const delta = contributionDelta(before, after);
   if (delta.size === 0) return { applied: false, reason: "no-change" };
 
-  if (!(await hasGroupRole(db, groupId, uid))) {
+  if (!(await isMember(db, groupId, uid))) {
     return { applied: false, reason: "not-member" };
   }
 
-  await predictionsRef(db, groupId, season, matchId).set(
-    toNested(delta, (v) => FieldValue.increment(v)),
-    { merge: true },
-  );
+  await queueVotes({ db, groupId, season, matchId, deltas: { predictions: delta }, schedule });
   return { applied: true, keys: delta.size };
 }
 
@@ -136,6 +159,7 @@ module.exports = {
   SERVER_AGGREGATE_SINCE,
   REBUILD_WINDOW_SECONDS,
   hasGroupRole,
+  cachedGroupRole,
   applyPredictionDelta,
   rebuildMatchIds,
   writeRebuiltAggregates,

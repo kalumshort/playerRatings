@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   Box,
   Paper,
@@ -24,14 +24,15 @@ import {
   FilterListRounded,
   AddReactionOutlined,
 } from "@mui/icons-material";
-import { doc, onSnapshot } from "firebase/firestore";
 
 import { handleEventReaction } from "@/lib/firebase/client-actions";
 import { toast } from "sonner";
-import { clientDB } from "@/lib/firebase/client";
 import { isLive } from "@/lib/utils/football-logic";
 import { useAuth } from "@/context/AuthContext";
 import { useParticipationCap } from "@/lib/gamification/useParticipationCap";
+import { useMatchPulse } from "@/context/MatchPulseProvider";
+import useCounted from "@/Hooks/useCounted";
+import { overlayPicks } from "@/lib/live/pulse";
 
 /** Exported so the homepage reactions demo shows the real set, not a copy. */
 export const EMOJI_OPTIONS = [
@@ -80,7 +81,19 @@ const EMPTY_REACTIONS: Record<string, number> = {};
 export default function Events({ events, groupId, currentYear, fixture }: any) {
   const theme = useTheme() as any;
   const [selectedType, setSelectedType] = useState("All");
-  const [dbReactions, setDbReactions] = useState<any>({});
+  const { pulse } = useMatchPulse();
+  // This fan's reactions since the page opened, painted before the crowd's
+  // counts catch up (about 15 seconds).
+  const [mine, setMine] = useState<Record<string, string>>({});
+  const { counted } = useCounted(mine, pulse.publishedAt);
+  const reactions = useMemo(
+    () => overlayPicks(pulse.reactions, counted, mine),
+    [pulse.reactions, counted, mine],
+  );
+  /** Sets this fan's pick on an event; null takes back one that didn't save. */
+  const onReact = useCallback((eventKey: string, emoji: string | null) => {
+    setMine(({ [eventKey]: _old, ...rest }) => (emoji ? { ...rest, [eventKey]: emoji } : rest));
+  }, []);
   const isMatchLive = isLive(fixture);
   const { user } = useAuth();
   // Reacting stays unlimited; only the XP marker write stops once capped.
@@ -88,25 +101,6 @@ export default function Events({ events, groupId, currentYear, fixture }: any) {
     fixture?.id ? String(fixture.id) : undefined,
     "reactions",
   );
-
-  // 1. LIVE LISTENER for event-specific reactions
-  useEffect(() => {
-    if (!groupId || !fixture?.id || !currentYear) return;
-
-    const docRef = doc(
-      clientDB,
-      `groups/${groupId}/seasons/${currentYear}/eventsReactions`,
-      String(fixture.id),
-    );
-
-    const unsubscribe = onSnapshot(docRef, (snap) => {
-      if (snap.exists()) {
-        setDbReactions(snap.data());
-      }
-    });
-
-    return () => unsubscribe();
-  }, [groupId, fixture?.id, currentYear]);
 
   // One config for the whole list rather than one per row per render.
   const eventThemes = useMemo(() => buildEventThemes(theme), [theme]);
@@ -205,7 +199,8 @@ export default function Events({ events, groupId, currentYear, fixture }: any) {
             <EventRow
               key={reactKey}
               event={event}
-              reactions={dbReactions[eventKey] || EMPTY_REACTIONS}
+              reactions={reactions[eventKey] || EMPTY_REACTIONS}
+              onReact={onReact}
               isLast={index === filteredEvents.length - 1}
               groupId={groupId}
               currentYear={currentYear}
@@ -230,6 +225,7 @@ const EventRowBase = ({
   currentYear,
   matchId,
   reactions,
+  onReact,
   eventKey,
   isMatchLive,
   themes,
@@ -241,7 +237,8 @@ const EventRowBase = ({
 
   const handleEmojiClick = async (emoji: string) => {
     setAnchorEl(null);
-    if (!isMatchLive) return;
+    if (!isMatchLive || !userId) return;
+    onReact(eventKey, emoji);
     try {
       await handleEventReaction({
         groupId,
@@ -255,6 +252,7 @@ const EventRowBase = ({
       });
     } catch (err) {
       console.error("Failed to react:", err);
+      onReact(eventKey, null);
       toast.error("Couldn't add your reaction.", { id: "event-reaction" });
     }
   };

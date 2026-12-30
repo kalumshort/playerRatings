@@ -587,6 +587,24 @@ async function main() {
     assertFails(setDoc(doc(outsider, `mateLeagues/L1/members/${OUTSIDER}`), { uid: OUTSIDER })));
   await it("nobody CAN read join codes", () => assertFails(getDoc(doc(member, "mateLeagueCodes/AB3K9Q"))));
 
+  console.log("\nLive match summary");
+  const pulse = (g) => `groups/${g}/seasons/${YEAR}/matchPulse/${MATCH}`;
+  const queue = `voteQueue/${PRIV}__${YEAR}__${MATCH}`;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    for (const g of [PUB, PRIV]) await setDoc(doc(ctx.firestore(), pulse(g)), { publishedAt: 1 });
+    await setDoc(doc(ctx.firestore(), `${queue}/voteBuckets/0`), { d: {} });
+  });
+  await it("member CAN follow their private club's live summary", () =>
+    assertSucceeds(getDoc(doc(member, pulse(PRIV)))));
+  await it("outsider CANNOT read a private club's live summary", () =>
+    assertFails(getDoc(doc(outsider, pulse(PRIV)))));
+  await it("member CANNOT write the live summary", () =>
+    assertFails(setDoc(doc(member, pulse(PRIV)), { publishedAt: 2 })));
+  await it("nobody touches the queued votes", async () => {
+    await assertFails(getDoc(doc(member, `${queue}/voteBuckets/0`)));
+    await assertFails(setDoc(doc(member, `${queue}/voteBuckets/0`), { d: { live: {} } }));
+  });
+
   console.log("\nPrivate club plans");
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
@@ -598,6 +616,8 @@ async function main() {
     assertSucceeds(setDoc(doc(owner, `groups/${PRIV}`), { name: "Renamed FC" }, { merge: true })));
   await it("owner CANNOT give their club Pro", () =>
     assertFails(setDoc(doc(owner, `groups/${PRIV}`), { plan: "pro", planStatus: "active" }, { merge: true })));
+  await it("owner CANNOT change how their plan is billed", () =>
+    assertFails(setDoc(doc(owner, `groups/${PRIV}`), { planInterval: "season" }, { merge: true })));
   await it("owner CANNOT raise the member limit", () =>
     assertFails(setDoc(doc(owner, `groups/${PRIV}`), { memberLimit: 5000 }, { merge: true })));
   await it("owner CANNOT delete their club", () =>

@@ -105,24 +105,24 @@ export const fetchMatchPlayerRatings = createAsyncThunk(
         mid,
       );
 
-      const [playersSnapshot, motmSnapshot] = await Promise.all([
-        getDocs(playersColRef),
-        getDoc(motmDocRef),
-      ]);
-
-      const playerRatings: Record<string, any> = {};
-      playersSnapshot.forEach((doc) => {
-        playerRatings[doc.id] = sanitizeData(doc.data());
-      });
+      // One doc holds the MOTM tally and every player's totals. Only matches
+      // rated before it did need the doc per player.
+      const motmSnapshot = await getDoc(motmDocRef);
+      const { players, ...motm } = sanitizeData(motmSnapshot.data() ?? {});
+      let playerRatings: Record<string, any> = players;
+      if (!playerRatings) {
+        playerRatings = {};
+        (await getDocs(playersColRef)).forEach((doc) => {
+          playerRatings[doc.id] = sanitizeData(doc.data());
+        });
+      }
 
       return {
         groupId,
         season: currentYear,
         matchId: mid,
         playerRatings,
-        motmData: motmSnapshot.exists()
-          ? sanitizeData(motmSnapshot.data())
-          : null,
+        motmData: motmSnapshot.exists() ? motm : null,
       };
     } catch (error: any) {
       return rejectWithValue(error.message);

@@ -21,7 +21,8 @@
     "test:polish": "node --experimental-strip-types --no-warnings test/polish.test.mjs",
     "test:mates": "node --experimental-strip-types --no-warnings test/mates.test.mjs",
     "test:clubhome": "node --experimental-strip-types --no-warnings test/clubhome.test.mjs",
-    "test:clubplans": "node --experimental-strip-types --no-warnings test/clubplans.test.mjs"
+    "test:clubplans": "node --experimental-strip-types --no-warnings test/clubplans.test.mjs",
+    "test:live": "node --experimental-strip-types --no-warnings test/live.test.mjs"
   },
   "keywords": [],
   "author": "",

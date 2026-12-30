@@ -13,7 +13,7 @@ matchday verdict per club and shows each fan how close they were.
 | Backend | Cloud Functions v2, Node 22 (`functions/`, CommonJS) |
 | Hosting | Firebase App Hosting, backend `backend-11votes`, project `player-ratings-ef06c` |
 | Match data | API-Football, ingested by scheduled functions |
-| Payments | Stripe Checkout, customer portal and webhook (private club Pro plan) |
+| Payments | Stripe Checkout, customer portal and webhook (private club plans) |
 | Email | Resend (opt-in weekly recap and streak reminders) |
 | Push | Firebase Cloud Messaging web push, through a PWA |
 
@@ -85,6 +85,7 @@ secret after changing it. The CLI refuses to deploy any function while a declare
 | `npm run test:seo`, `test:loops`, `test:polish`, `test:integrity`, `test:calendar`, `test:table`, `test:mates`, `test:clubhome`, `test:clubplans` | The rest of the pure web logic |
 | `npm run test:rules` | Firestore security rules, in the emulator |
 | `npm --prefix functions test` | Functions: pure suites, then reconcile, notifications, catalogue and standings in the emulator |
+| `npm --prefix functions run test:votes`, `test:live` | Vote queue and live totals (emulator) |
 | `npm --prefix functions run test:clubs`, `test:email`, `test:referrals`, `test:poller` | Billing, email, referrals, poller alerts (emulator) |
 
 CI (`.github/workflows/ci.yml`) runs the web tests and a production build, and in a second job the
@@ -106,6 +107,13 @@ Callables, schedules and webhooks run in `us-central1`; Firestore triggers in `e
 
 - **Totals are server-side.** Prediction splits, ratings, MOTM and live counters are rebuilt from
   fans' own docs by triggers and the nightly reconcile; clients can't write aggregates.
+- **Live totals are published, not streamed.** A vote waits in `voteQueue` and `publishMatchTotals`
+  adds each match's votes to its totals at most every 15 seconds; a vote in a quiet match shows at
+  once. Match pages listen to one small doc, `matchPulse/{matchId}`, and only for members. The paid
+  plans' prices depend on this: never listen to a doc that changes with every vote.
+- **Plans.** Limits and prices are in `functions/clubs/plans.js` (mirrored in `src/lib/clubs/plans.ts`).
+  Stripe prices are created on first use. Channel and Partner are sold by email: create the
+  subscription in Stripe with metadata `groupId`, `plan` and, for Partner, `memberLimit`.
 - **XP pays for taking part, never for being right.** Accuracy is its own ladder (prediction points).
 - **Club hubs vs private clubs.** Hubs are `groups/{teamId}` with `groupType: "club"`. Private clubs
   have auto ids, `groupType: "private"` and a `plan`; only the Stripe webhook writes plan fields.

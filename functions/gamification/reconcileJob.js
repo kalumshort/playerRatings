@@ -8,6 +8,7 @@ const { createMetricsAccumulator, metricsDateKey } = require("./metrics");
 const { addContribution, predictionContribution } = require("./predictionAggregate");
 const { rebuildMatchIds, writeRebuiltAggregates } = require("./predictionStore");
 const { withVerifiedActivity } = require("./liveAggregate");
+const { drainVoteQueues } = require("./voteQueue");
 const { scorePicks } = require("../seasonPicks/picks");
 const {
   ACTIVITY_SINCE,
@@ -38,6 +39,27 @@ function weekMatchIds(fixtures, nowSeconds) {
     if (ts >= since && ts <= nowSeconds) ids.add(id);
   }
   return ids;
+}
+
+/**
+ * Fans rebuilt at once. One at a time, a club of 10,000 would outlast the
+ * function; all at once would hold every fan's season in memory.
+ */
+const FANS_AT_ONCE = 25;
+
+/**
+ * Runs `fn` over every item, `size` at a time.
+ *
+ * @param {Iterable<*>} items - What to run over.
+ * @param {number} size - How many run together.
+ * @param {function(*): Promise<void>} fn - The work.
+ * @return {Promise<void>}
+ */
+async function inBatches(items, size, fn) {
+  const all = [...items];
+  for (let i = 0; i < all.length; i += size) {
+    await Promise.all(all.slice(i, i + size).map(fn));
+  }
 }
 
 /** API-Football short codes that mean the result is final. */
@@ -205,6 +227,10 @@ async function runGamificationReconcile({
   const rowXp = new Map();
   const participants = new Set();
 
+  // Votes still waiting to be published belong in the totals before they're
+  // compared with the rebuilt ones, not added on top afterwards.
+  if (!dryRun) summary.votesDrained = await drainVoteQueues({ db, logger });
+
   const groupsSnap = await db.collection("groups").get();
 
   for (const groupDoc of groupsSnap.docs) {
@@ -263,7 +289,7 @@ async function runGamificationReconcile({
       }
     }
 
-    for (const uid of uids) {
+    await inBatches(uids, FANS_AT_ONCE, async (uid) => {
       metrics.recordMember(groupId, uid);
 
       const matchesSnap = await db
@@ -277,7 +303,7 @@ async function runGamificationReconcile({
         .get()
         .catch(() => null);
 
-      if (!matchesSnap) continue;
+      if (!matchesSnap) return;
       summary.users++;
 
       // What the fan verifiably did live, per match. The live counters on
@@ -395,7 +421,7 @@ async function runGamificationReconcile({
       seenUids.add(uid);
       rowXp.set(seasonRowId(seasonKey, groupId, uid), xp);
       if (matchesParticipated > 0) participants.add(uid);
-    }
+    });
   }
 
   // Season rows must land before the totals below are summed from them.
@@ -430,14 +456,14 @@ async function runGamificationReconcile({
     ? { set: () => {}, close: async () => {} }
     : db.bulkWriter();
 
-  for (const uid of seenUids) {
+  await inBatches(seenUids, FANS_AT_ONCE, async (uid) => {
     const rowsSnap = await db
       .collection("userSeasonProgress")
       .where("uid", "==", uid)
       .get()
       .catch(() => null);
 
-    if (!rowsSnap) continue;
+    if (!rowsSnap) return;
 
     const totalXp = rowsSnap.docs.reduce(
       (sum, doc) => sum + (Number(doc.data().xp) || 0),
@@ -458,7 +484,7 @@ async function runGamificationReconcile({
       { merge: true },
     );
     summary.totalsFixed++;
-  }
+  });
 
   await totalsWriter.close();
 

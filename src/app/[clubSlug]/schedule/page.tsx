@@ -4,7 +4,7 @@ import { getUserIdFromSession } from "@/lib/auth-server";
 import SeasonOverview from "@/components/client/Schedule/SeasonOverview";
 import ScheduleView from "@/components/client/Schedule/ScheduleView";
 import {
-  getFixturesByClubServer,
+  getClubHomeFixturesServer,
   getGroupBySlugServer,
   isGroupMemberServer,
 } from "@/lib/firebase/firebase-admin-queries";
@@ -88,7 +88,7 @@ export default async function SchedulePage({
   // than an empty current season.
   const season = resolveSeason(seasonParam, archivedClubSeason(group));
   const clubId = group.groupClubId;
-  const fixtures = await getFixturesByClubServer(clubId, season);
+  const fixtures = await getClubHomeFixturesServer(String(clubId), season);
 
   // 5. DATA PROCESSING
   const summary = summariseSeason(fixtures, clubId);

@@ -198,13 +198,20 @@ export default function TermsOfServicePage() {
         <SectionHeader>6. Paid Private Clubs</SectionHeader>
         <Paragraph>
           Private clubs are free up to the member limit shown on the Private
-          Clubs page. A club owner can upgrade to Pro, a monthly subscription
-          billed through Stripe, which raises the limits. You can cancel any
-          time from billing in your club&apos;s settings; Pro stays on until the
-          end of the period you have paid for and is not refunded part-way
-          through, except where the law requires. If a payment fails and is not
-          put right, the club returns to Free: nothing is deleted, but new
-          members cannot join while the club is over the Free limit.
+          Clubs page. A club owner can move to a paid plan, which raises the
+          limits: a subscription billed through Stripe, by the month or by the
+          season (12 months from the day you subscribe). It renews until you
+          cancel. If you move to a bigger plan part-way through, you pay the
+          difference for the time left. Channel and Partner plans are set up
+          with us by email, on the terms we agree with you.
+        </Paragraph>
+        <Paragraph>
+          You can cancel any time from billing in your club&apos;s settings; the
+          plan stays on until the end of the period you have paid for and is not
+          refunded part-way through, except where the law requires. If a payment
+          fails and is not put right, or you cancel, the club returns to Free:
+          nothing is deleted, but new members cannot join while the club is over
+          its plan&apos;s limit.
         </Paragraph>
 
         {/* 7. Liability */}

@@ -1,40 +1,52 @@
 // Private club plans. Pure: no Firestore, no Stripe, so it is unit-tested.
 //
-// A self-serve private club starts on Free. Pro is a Stripe subscription the
-// owner starts from Settings. Only the stripeWebhook function writes the plan
-// fields onto the group doc, and firestore.rules stops an owner editing them.
+// A self-serve private club starts on Free. The paid plans are Stripe
+// subscriptions the owner starts from Settings. Only the stripeWebhook
+// function writes the plan fields onto the group doc, and firestore.rules
+// stops an owner editing them.
 //
-// Mirrored for display in src/lib/clubs/plans.ts. Keep the limits and the
-// price in step.
+// Mirrored for display in src/lib/clubs/plans.ts. Keep the two in step.
 
+// Prices are pence, VAT included. Each is set to keep at least 30% of it after
+// VAT, Stripe's fees and running costs in the busiest month a full club could
+// have, so raise a member limit only with its price (about 5p a member).
+// A season is 12 months for the price of 10.
+//
+// selfServe: whether the owner can start it from Settings. The others are
+// agreed by email and set up as a subscription in the Stripe dashboard, with
+// `groupId`, `plan` and (for Partner) `memberLimit` in its metadata.
 const PLANS = {
-  free: { memberLimit: 30, adminLimit: 1 },
-  pro: { memberLimit: 500, adminLimit: 5 },
+  free: { name: "Free", memberLimit: 30, adminLimit: 1, month: 0, season: 0, selfServe: true },
+  pro: { name: "Pro", memberLimit: 250, adminLimit: 5, month: 1300, season: 13000, selfServe: true },
+  creator: { name: "Creator", memberLimit: 2000, adminLimit: 10, month: 9900, season: 99000, selfServe: true },
+  channel: { name: "Channel", memberLimit: 10000, adminLimit: 20, month: 49900, season: 499000, selfServe: false },
+  partner: { name: "Partner", memberLimit: null, adminLimit: 50, month: null, season: null, selfServe: false },
 };
+const PAID_PLANS = ["pro", "creator", "channel", "partner"];
 
-// Charged in Checkout through price_data, so no price has to be created in
-// the Stripe dashboard first. Change it here and in the web mirror.
-const PRO_PRICE = {
+// How a plan can be paid for, as Stripe's recurring interval.
+const INTERVALS = { month: "month", season: "year" };
+
+const CHECKOUT = {
   currency: "gbp",
-  unitAmount: 500,
-  interval: "month",
-  productName: "11Votes private club: Pro",
   // Stripe Managed Payments needs a product tax code. SaaS, personal use.
   taxCode: "txcd_10103000",
-  // The advertised £5 is what the fan pays: VAT comes out of it.
+  // The advertised price is what the owner pays: VAT comes out of it.
   taxBehavior: "inclusive",
 };
 
 const OWNED_CLUB_LIMIT = 3;
 
-// Stripe statuses that still give Pro. past_due keeps Pro while Stripe
-// retries the card; unpaid, canceled and incomplete_expired fall back to Free.
-const PRO_STATUSES = ["active", "trialing", "past_due"];
+// Stripe statuses that still give the paid plan. past_due keeps it while
+// Stripe retries the card; unpaid, canceled and incomplete_expired fall back
+// to Free.
+const PAID_STATUSES = ["active", "trialing", "past_due"];
 
 // The group doc fields only the server may change.
 const PLAN_FIELDS = [
   "plan",
   "planStatus",
+  "planInterval",
   "planRenewsAt",
   "planCancelAtPeriodEnd",
   "memberLimit",
@@ -52,18 +64,43 @@ const RESERVED_SLUGS = new Set([
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
 
-// Free unless the subscription still entitles the club to Pro.
+// The plan the club is entitled to: Free unless its subscription is good.
 const effectivePlan = (group) =>
-  group?.plan === "pro" && PRO_STATUSES.includes(group?.planStatus) ?
-    "pro" :
+  PAID_PLANS.includes(group?.plan) && PAID_STATUSES.includes(group?.planStatus) ?
+    group.plan :
     "free";
+
+// A Partner's cap is agreed with them. One set up without it gets Channel's.
+const partnerLimit = (value) => {
+  const limit = Math.floor(Number(value));
+  return limit > 0 ? limit : PLANS.channel.memberLimit;
+};
 
 // The member cap, or null for no cap. Club hubs and clubs set up by hand
 // before plans existed (no `plan` field) have none.
 const memberLimitFor = (group) => {
   if (!group || group.groupType === "club" || group.league) return null;
   if (!group.plan) return null;
-  return PLANS[effectivePlan(group)].memberLimit;
+  const plan = effectivePlan(group);
+  return plan === "partner" ? partnerLimit(group.memberLimit) : PLANS[plan].memberLimit;
+};
+
+// Names a Stripe price for a plan. The amount is part of it, so changing a
+// price above makes a new one and leaves current subscribers on theirs.
+const priceKey = (plan, interval) => `club_${plan}_${interval}_${PLANS[plan][interval]}`;
+const PRICE_KEY_RE = /^club_([a-z]+)_(month|season)_\d+$/;
+
+// The plan a subscription pays for. Its price says so, and keeps saying so
+// after the owner switches plan in Stripe; a hand-made one says it in metadata.
+const planFromSubscription = (sub) => {
+  const price = sub?.items?.data?.[0]?.price;
+  const [, plan, interval] = PRICE_KEY_RE.exec(price?.lookup_key ?? "") ?? [];
+  if (PAID_PLANS.includes(plan)) return { plan, interval };
+  const named = sub?.metadata?.plan;
+  return {
+    plan: PAID_PLANS.includes(named) ? named : "pro",
+    interval: price?.recurring?.interval === "year" ? "season" : "month",
+  };
 };
 
 // Trim, squash spaces and strip control characters. Null when unusable.
@@ -100,17 +137,19 @@ const isValidSlug = (slug, takenSlugs = []) =>
 // subscription returns the club to Free.
 const planFieldsFromSubscription = (sub) => {
   const status = sub?.status || "canceled";
-  const pro = PRO_STATUSES.includes(status);
+  const paid = PAID_STATUSES.includes(status);
+  const { plan, interval } = paid ? planFromSubscription(sub) : { plan: "free", interval: null };
   // current_period_end sits on the subscription up to API 2025-02-24 and on
   // each item after it. Read both.
   const periodEnd =
     sub?.current_period_end || sub?.items?.data?.[0]?.current_period_end || null;
   return {
-    plan: pro ? "pro" : "free",
+    plan,
     planStatus: status,
-    planRenewsAt: pro && periodEnd ? new Date(periodEnd * 1000) : null,
-    planCancelAtPeriodEnd: pro ? Boolean(sub?.cancel_at_period_end) : false,
-    memberLimit: PLANS[pro ? "pro" : "free"].memberLimit,
+    planInterval: interval,
+    planRenewsAt: paid && periodEnd ? new Date(periodEnd * 1000) : null,
+    planCancelAtPeriodEnd: paid ? Boolean(sub?.cancel_at_period_end) : false,
+    memberLimit: plan === "partner" ? partnerLimit(sub?.metadata?.memberLimit) : PLANS[plan].memberLimit,
   };
 };
 
@@ -130,6 +169,7 @@ const newClubDoc = ({ name, slug, hub, uid, ownerName }) => ({
   ownerName: ownerName || "Fan",
   plan: "free",
   planStatus: "free",
+  planInterval: null,
   planRenewsAt: null,
   planCancelAtPeriodEnd: false,
   memberLimit: PLANS.free.memberLimit,
@@ -137,13 +177,17 @@ const newClubDoc = ({ name, slug, hub, uid, ownerName }) => ({
 
 module.exports = {
   PLANS,
-  PRO_PRICE,
+  PAID_PLANS,
+  INTERVALS,
+  CHECKOUT,
   OWNED_CLUB_LIMIT,
-  PRO_STATUSES,
+  PAID_STATUSES,
   PLAN_FIELDS,
   RESERVED_SLUGS,
   effectivePlan,
   memberLimitFor,
+  priceKey,
+  planFromSubscription,
   cleanClubName,
   slugify,
   isValidSlug,

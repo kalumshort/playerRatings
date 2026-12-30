@@ -7,6 +7,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 
 // The Firebase Admin SDK to access Firestore.
 const { initializeApp } = require("firebase-admin/app");
+const { getFunctions } = require("firebase-admin/functions");
 const {
   getFirestore,
   FieldValue,
@@ -34,6 +35,7 @@ const { DECIDED, IN_PLAY, syncBrackets } = require("./bracket");
 const { ingestCompetitionFixtures } = require("./competitionFixtures");
 const { onCall, onRequest, HttpsError } = require("firebase-functions/https");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onTaskDispatched } = require("firebase-functions/v2/tasks");
 const { setGlobalOptions } = require("firebase-functions/v2");
 
 // Fractional CPU for every function (about 0.17 vCPU at 256MiB, one request
@@ -43,7 +45,8 @@ const { setGlobalOptions } = require("firebase-functions/v2");
 setGlobalOptions({ cpu: "gcf_gen1" });
 const { computeMatchXp } = require("./gamification/computeMatchXp");
 const { applyXpDelta } = require("./gamification/progressStore");
-const { applyPredictionDelta } = require("./gamification/predictionStore");
+const { applyPredictionDelta, cachedGroupRole } = require("./gamification/predictionStore");
+const { createScheduler, runPublishTask, matchKey } = require("./gamification/voteQueue");
 const { runGamificationReconcile } = require("./gamification/reconcileJob");
 const {
   activityRef,
@@ -97,6 +100,15 @@ const CONTACT_EMAIL = "kalum@11votes.com";
 // instances, and at 10 each the callables alone filled the project's quota,
 // so new revisions failed their health check. Three is ample for this traffic.
 const MAX_INSTANCES = 3;
+
+// The vote triggers. A big club's fans all rate within minutes of full time,
+// and one vote per instance at a time can't keep up: votes queued for hours.
+// These wait on Firestore nearly all the time, so one vCPU serves many at
+// once. They run in europe-west1, beside the database, whose 20 vCPU quota is
+// separate from the callables': keep the instance counts below adding up to
+// less than that.
+const VOTE_TRIGGER = { cpu: 1, concurrency: 80, memory: "512MiB", timeoutSeconds: 60 };
+const VOTE_REGION = "europe-west1";
 
 // --- LIVE POLLING BUDGET ---
 // The live poller costs one API call per fixture per minute, so its spend is
@@ -254,6 +266,45 @@ exports.updateFixtures = onSchedule(
 );
 
 // --- GAMIFICATION ---------------------------------------------------------
+// Votes are queued and published at most every 15 seconds per match
+// (gamification/voteQueue.js), through this Cloud Tasks queue.
+const isMember = cachedGroupRole();
+const scheduleTotals = createScheduler({
+  db,
+  logger,
+  enqueue: async (k, at) => {
+    try {
+      await getFunctions()
+        .taskQueue(`locations/${VOTE_REGION}/functions/publishMatchTotals`)
+        .enqueue(k, {
+          scheduleTime: new Date(at),
+          id: `${matchKey(k)}-${at}`.replace(/[^A-Za-z0-9_-]/g, "-"),
+        });
+    } catch (error) {
+      // Another instance queued the same publish: the outcome we wanted.
+      if (error?.code !== "functions/task-already-exists") throw error;
+    }
+  },
+});
+
+exports.publishMatchTotals = onTaskDispatched(
+  {
+    region: VOTE_REGION,
+    cpu: 1,
+    concurrency: 40,
+    maxInstances: 2,
+    memory: "512MiB",
+    timeoutSeconds: 60,
+    retryConfig: { maxAttempts: 5, minBackoffSeconds: 5 },
+    rateLimits: { maxConcurrentDispatches: 60 },
+  },
+  async (request) => {
+    const { groupId, season, matchId } = request.data ?? {};
+    if (!groupId || !season || !matchId) return;
+    await runPublishTask({ db, groupId, season, matchId });
+  },
+);
+
 // The first Firestore trigger in this codebase. Deploy it on its own the first
 // time (`firebase deploy --only functions:onUserMatchWrite`) — Eventarc IAM is
 // provisioned on first deploy of a trigger and a bundled deploy can fail
@@ -262,11 +313,9 @@ exports.onUserMatchWrite = onDocumentWritten(
   {
     document:
       "users/{uid}/groups/{groupId}/seasons/{season}/matches/{matchId}",
-    // A rating card is ~14 rapid writes per user; this is a small function but
-    // kickoff is spiky, so keep a ceiling on it like every other function here.
-    maxInstances: MAX_INSTANCES,
-    memory: "256MiB",
-    timeoutSeconds: 60,
+    // A rating card is ~14 rapid writes per user, and they all come at once.
+    ...VOTE_TRIGGER,
+    maxInstances: 6,
   },
   async (event) => {
     const { uid, groupId, season, matchId } = event.params;
@@ -278,7 +327,9 @@ exports.onUserMatchWrite = onDocumentWritten(
     // Never rethrown, for the same reason as below; the nightly reconcile
     // rebuilds recent finished matches from source.
     try {
-      await applyPredictionDelta({ db, uid, groupId, season, matchId, before, after });
+      await applyPredictionDelta({
+        db, uid, groupId, season, matchId, before, after, schedule: scheduleTotals, isMember,
+      });
     } catch (error) {
       logger.error("[predictions] aggregate update failed", {
         uid,
@@ -291,7 +342,9 @@ exports.onUserMatchWrite = onDocumentWritten(
 
     // Ratings and the Fan MOTM vote, from the same doc. Same rules as above.
     try {
-      await applyRatingWrite({ db, uid, groupId, season, matchId, before, after });
+      await applyRatingWrite({
+        db, uid, groupId, season, matchId, before, after, schedule: scheduleTotals, isMember,
+      });
     } catch (error) {
       logger.error("[ratings] aggregate update failed", {
         uid,
@@ -350,8 +403,10 @@ exports.reconcileGamification = onSchedule(
   {
     // After updateFixtures (00:00) so the day's results are already stored.
     schedule: "every day 03:00",
-    timeoutSeconds: 540,
-    memory: "512MiB",
+    // Reads every member's season, so a club of 10,000 needs longer than the
+    // nine minutes this used to have.
+    timeoutSeconds: 1800,
+    memory: "1GiB",
   },
   async (event) => {
     try {
@@ -642,7 +697,7 @@ exports.scheduledWrappedPush = onSchedule(
 // their own, and these turn its change into the shared totals the match page
 // reads. Never rethrown, as above: a retry would count the change twice.
 const liveTrigger = (kind, document) => onDocumentWritten(
-  { document, maxInstances: MAX_INSTANCES, memory: "256MiB", timeoutSeconds: 60 },
+  { document, ...VOTE_TRIGGER, maxInstances: 3 },
   async (event) => {
     const { uid, groupId, season, matchId } = event.params;
     try {
@@ -655,6 +710,8 @@ const liveTrigger = (kind, document) => onDocumentWritten(
         matchId,
         before: event.data?.before?.data() ?? null,
         after: event.data?.after?.data() ?? null,
+        schedule: scheduleTotals,
+        isMember,
       });
     } catch (error) {
       logger.error(`[live] ${kind} not counted`, { uid, groupId, matchId, error: error.message });
@@ -1329,7 +1386,6 @@ exports.joinGroupByCode = onCall(
 
         const globalMemberData = {
           uid: uid,
-          email: userData.email || "",
           displayName: displayName,
           joinedAt: FieldValue.serverTimestamp(),
           role: role,
@@ -1832,7 +1888,6 @@ exports.transferLeagueTeam = onCall(
 
         const memberData = {
           uid: uid,
-          email: userData.email || "",
           displayName: userData.displayName || userData.name || "Fan",
           joinedAt: FieldValue.serverTimestamp(),
           role: "member",
@@ -2095,7 +2150,10 @@ exports.createClubCheckout = onCall(
   async (request) => {
     const uid = requireUid(request);
     return clubCall("checkout", () =>
-      clubBilling.createCheckout(db, getStripe(), uid, String(request.data?.groupId ?? "")),
+      clubBilling.createCheckout(db, getStripe(), uid, String(request.data?.groupId ?? ""), {
+        plan: request.data?.plan,
+        interval: request.data?.interval,
+      }),
     );
   },
 );

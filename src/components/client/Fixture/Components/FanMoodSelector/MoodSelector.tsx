@@ -2,7 +2,7 @@
 
 
 import dynamic from "next/dynamic";
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import {
   Box,
   Paper,
@@ -13,8 +13,6 @@ import {
   alpha,
   useTheme,
 } from "@mui/material";
-import { onSnapshot, doc } from "firebase/firestore";
-import { clientDB } from "@/lib/firebase/client";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 
@@ -29,6 +27,9 @@ import { useClubView } from "@/context/ClubViewProvider";
 import { useAuth } from "@/context/AuthContext";
 import { isLive } from "@/lib/utils/football-logic";
 import { useParticipationCap } from "@/lib/gamification/useParticipationCap";
+import { useMatchPulse } from "@/context/MatchPulseProvider";
+import useCounted from "@/Hooks/useCounted";
+import { overlayPicks } from "@/lib/live/pulse";
 
 // Config
 
@@ -40,10 +41,15 @@ export const MoodSelector = ({
   isGuestView,
 }: any) => {
   const theme = useTheme();
-  const [matchMoods, setMatchMoods] = useState<any>(null);
-  const [moodsStatus, setMoodsStatus] = useState<
-    "loading" | "ready" | "error"
-  >("loading");
+  const { pulse, status: moodsStatus } = useMatchPulse();
+  // This fan's taps since the page opened, minute -> mood. Painted straight
+  // away: the crowd's chart catches up within about 15 seconds.
+  const [myTaps, setMyTaps] = useState<Record<string, string>>({});
+  const { counted } = useCounted(myTaps, pulse.publishedAt);
+  const matchMoods = useMemo(
+    () => overlayPicks(pulse.moods, counted, myTaps),
+    [pulse.moods, counted, myTaps],
+  );
   const [particles, setParticles] = useState<any[]>([]);
   const { user } = useAuth();
   const isMatchLive = isLive(fixture);
@@ -54,31 +60,7 @@ export const MoodSelector = ({
 
   const timeElapsed = fixture.fixture.status.elapsed || 0;
 
-  // 1. LIVE LISTENER (Better than polling)
-  useEffect(() => {
-    const docRef = doc(
-      clientDB,
-      `groups/${groupId}/seasons/${currentYear}/fixtureMoods`,
-      matchId,
-    );
-    // A match nobody has reacted to yet has no doc at all. Without the else
-    // branch the panel sat on "SYNCHRONIZING..." forever, and with no error
-    // callback a permission failure looked identical.
-    const unsubscribe = onSnapshot(
-      docRef,
-      (snap) => {
-        setMatchMoods(snap.exists() ? snap.data() : {});
-        setMoodsStatus("ready");
-      },
-      (err) => {
-        console.error("Mood listener failed:", err);
-        setMoodsStatus("error");
-      },
-    );
-    return () => unsubscribe();
-  }, [groupId, matchId, currentYear]);
-
-  // 2. INTERACTION HANDLER
+  // INTERACTION HANDLER
   const handleMoodClick = async (mood: any, e: React.MouseEvent) => {
     if (isGuestView || !user || !isMatchLive) return;
 
@@ -96,6 +78,9 @@ export const MoodSelector = ({
     // Deliberately fire-and-forget: repeat-tapping the vibe check is the
     // feature, so no pending lock. The shared toast id collapses a burst of
     // failures into a single message.
+    const minute = String(timeElapsed);
+    const previous = myTaps[minute];
+    setMyTaps((taps) => ({ ...taps, [minute]: mood.label }));
     handleFixtureMood({
       groupId,
       currentYear,
@@ -106,6 +91,9 @@ export const MoodSelector = ({
       xpCapReached: moodXpCapped,
     }).catch((err) => {
       console.error("Mood vote failed:", err);
+      setMyTaps(({ [minute]: _failed, ...taps }) =>
+        previous ? { ...taps, [minute]: previous } : taps,
+      );
       toast.error("Couldn't register that reaction.", { id: "mood-vote" });
     });
   };

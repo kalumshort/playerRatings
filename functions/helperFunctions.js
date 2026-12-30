@@ -221,7 +221,16 @@ const fetchAllMatchData = async ({ fixtureId }) => {
     }
   }
 
-  await docRef.set(fixtureData, { merge: true });
+  // Every player's match stats are about 26KB, four fifths of the doc, and no
+  // page shows them. Kept beside it instead, so an open match page isn't sent
+  // them again every minute.
+  const { players, ...match } = fixtureData;
+  const batch = getFirestore().batch();
+  batch.set(docRef, { ...match, players: FieldValue.delete() }, { merge: true });
+  if (players?.length) {
+    batch.set(docRef.collection("detail").doc("players"), { players });
+  }
+  await batch.commit();
 
   console.log(`Successfully saved available data for fixture ${fixtureId}`);
 };
@@ -312,9 +321,9 @@ const addMemberToGroup = async (db, groupId, uid, role = "member") => {
       }
 
       // 2. PREPARE: Global Data (Stored in groupUsers/{groupId}/{role}s/{uid})
+      // Never the email: the club's owner and admins can read these docs.
       const globalMemberData = {
         uid: uid,
-        email: fullUserData.email || "",
         displayName: fullUserData.displayName || fullUserData.name || "Fan",
         joinedAt: FieldValue.serverTimestamp(),
         // We keep the role string here for easy querying if needed later

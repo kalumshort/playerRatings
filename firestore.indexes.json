@@ -166,5 +166,30 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "voteBuckets",
+      "fieldPath": "d",
+      "ttl": false,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "matchPulse",
+      "fieldPath": "live",
+      "ttl": false,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "matchPulse",
+      "fieldPath": "moods",
+      "ttl": false,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "matchPulse",
+      "fieldPath": "reactions",
+      "ttl": false,
+      "indexes": []
+    }
+  ]
 }

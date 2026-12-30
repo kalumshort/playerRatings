@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
 import { RootState, AppDispatch } from "@/lib/redux/store";
 import { fetchFixtures } from "@/lib/redux/slices/fixturesSlice";
@@ -40,13 +40,16 @@ export default function DataInitializer({
   const searchParams = useSearchParams();
   const currentYear = resolveSeason(searchParams.get("season"), defaultSeason);
 
+  // A match page shows one match: its own fixture, ratings and picks, which it
+  // loads itself. Season-wide data waits until a page that shows it.
+  const onMatchPage = /^\/[^/]+\/fixture\//.test(usePathname() ?? "");
+
   // 1. Guarded selectors: Ensure we don't try to access nested state if IDs are missing
   const hasFixtures = useSelector(
     (state: RootState) =>
       clubId &&
       currentYear &&
-      !!state.fixtures.byClubId[clubId]?.[currentYear] &&
-      !state.fixtures.slim?.[`${clubId}_${currentYear}`],
+      !!state.fixtures.complete[`${clubId}_${currentYear}`],
   );
   const hasSquad = useSelector(
     (state: RootState) =>
@@ -85,14 +88,16 @@ export default function DataInitializer({
       return;
     }
 
-    // 3. Fetch Fixtures
-    if (!hasFixtures) {
-      dispatch(fetchFixtures({ clubId, currentYear }));
-    }
-
-    // 4. Fetch Squad
+    // 3. Fetch Squad
     if (!hasSquad) {
       dispatch(fetchTeamSquad({ squadId: clubId, currentYear }));
+    }
+
+    if (onMatchPage) return;
+
+    // 4. Fetch Fixtures
+    if (!hasFixtures) {
+      dispatch(fetchFixtures({ clubId, currentYear }));
     }
 
     // 5. Fetch Ratings (Only if groupId exists)
@@ -111,6 +116,7 @@ export default function DataInitializer({
     currentYear,
     groupId,
     userId,
+    onMatchPage,
     hasFixtures,
     hasSquad,
     hasSeasonRatings,

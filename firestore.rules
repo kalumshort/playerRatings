@@ -116,7 +116,7 @@ service cloud.firestore {
       allow create, delete: if false;
       allow update: if isGroupOwner(groupId)
         && !request.resource.data.diff(resource.data).affectedKeys()
-             .hasAny(["plan", "planStatus", "planRenewsAt", "planCancelAtPeriodEnd", "memberLimit"]);
+             .hasAny(["plan", "planStatus", "planInterval", "planRenewsAt", "planCancelAtPeriodEnd", "memberLimit"]);
 
       // TRANSFER POLLS
       // The poll and its totals are server-written: the syncTransfers job and
@@ -174,6 +174,14 @@ service cloud.firestore {
         // to write increments here, which rules can't inspect, so any member
         // could forge the crowd numbers the share cards quote.
         match /predictions/{matchId} {
+          allow read: if canReadGroup(groupId);
+          allow write: if false;
+        }
+
+        // What a live match page listens to: the live totals below, cut down
+        // and refreshed at most every 15 seconds (functions/gamification/
+        // voteQueue.js).
+        match /matchPulse/{matchId} {
           allow read: if canReadGroup(groupId);
           allow write: if false;
         }

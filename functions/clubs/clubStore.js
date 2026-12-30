@@ -10,7 +10,7 @@ const {
   PLANS,
   OWNED_CLUB_LIMIT,
   effectivePlan,
-  PRO_STATUSES,
+  PAID_STATUSES,
   memberLimitFor,
   cleanClubName,
   slugify,
@@ -194,7 +194,7 @@ const applySubscription = async (db, groupId, sub) => {
   // newer, live one back to Free.
   if (
     knownSub && sub?.id && knownSub !== sub.id &&
-    !PRO_STATUSES.includes(sub.status) && PRO_STATUSES.includes(knownStatus)
+    !PAID_STATUSES.includes(sub.status) && PAID_STATUSES.includes(knownStatus)
   ) {
     return { applied: false, reason: "stale-subscription" };
   }

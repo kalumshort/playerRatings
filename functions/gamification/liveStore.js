@@ -5,7 +5,8 @@
 const { FieldValue } = require("firebase-admin/firestore");
 
 const { hasGroupRole } = require("./predictionStore");
-const { toNested } = require("./predictionAggregate");
+const { queueVotes } = require("./voteQueue");
+const { XP_CAPS } = require("./xpConfig");
 const { computeMatchXp } = require("./computeMatchXp");
 const { applyXpDelta } = require("./progressStore");
 const {
@@ -41,18 +42,6 @@ const activityRef = (db, { uid, groupId, season, matchId }) =>
     .collection("groups").doc(String(groupId))
     .collection("seasons").doc(String(season))
     .collection("matches").doc(String(matchId));
-
-/**
- * Writes a path -> delta map as merged increments.
- * @param {FirebaseFirestore.DocumentReference} ref - Aggregate doc.
- * @param {Map<string, number>} delta - Changes.
- * @return {Promise<boolean>} Whether anything was written.
- */
-async function incrementPaths(ref, delta) {
-  if (delta.size === 0) return false;
-  await ref.set(toNested(delta, (v) => FieldValue.increment(v)), { merge: true });
-  return true;
-}
 
 /**
  * A fixture's kick-off, in seconds, or null.
@@ -95,15 +84,22 @@ async function verifiedMatchDoc(db, k, doc, known = {}) {
  * back) the XP difference. Called after any of their live docs change.
  * @param {FirebaseFirestore.Firestore} db - Admin Firestore.
  * @param {object} k - `{ uid, groupId, season, matchId }`.
+ * @param {object} [change] - `{ kind, after }`: the doc that changed. Most taps
+ *   in a busy match are past the XP cap, and for those this is one read.
  * @return {Promise<number>} XP delta applied.
  */
-async function refreshActivity(db, k) {
+async function refreshActivity(db, k, change = null) {
   const base = seasonRef(db, k.groupId, k.season);
-  const [voter, moods, reactions, previous, userDoc, kickoff] = await Promise.all([
+  const previous = await activityRef(db, k).get();
+  if (previous.exists && change) {
+    const { field, cap, doc } = LIVE_KINDS[change.kind];
+    const count = activityCounts({ [doc]: change.after })[field];
+    if (Math.min(count, cap) === Math.min(Number(previous.get(field)) || 0, cap)) return 0;
+  }
+  const [voter, moods, reactions, userDoc, kickoff] = await Promise.all([
     base.collection("livePlayerStats").doc(k.matchId).collection("voters").doc(k.uid).get(),
     base.collection("fixtureMoods").doc(k.matchId).collection("fans").doc(k.uid).get(),
     base.collection("eventsReactions").doc(k.matchId).collection("fans").doc(k.uid).get(),
-    activityRef(db, k).get(),
     db.doc(`users/${k.uid}/groups/${k.groupId}/seasons/${k.season}/matches/${k.matchId}`).get(),
     kickoffOf(db, k.season, k.matchId),
   ]);
@@ -130,65 +126,57 @@ async function refreshActivity(db, k) {
 }
 
 const LIVE_KINDS = {
-  live: { collection: "livePlayerStats", sub: "voters", delta: liveVoterDelta },
-  moods: { collection: "fixtureMoods", sub: "fans", delta: moodDelta },
-  reactions: { collection: "eventsReactions", sub: "fans", delta: reactionDelta },
+  live: { delta: liveVoterDelta, doc: "voter", field: "liveVotes", cap: XP_CAPS.liveVotes },
+  moods: { delta: moodDelta, doc: "moods", field: "moodTaps", cap: XP_CAPS.moodTaps },
+  reactions: { delta: reactionDelta, doc: "reactions", field: "reactions", cap: XP_CAPS.eventReactions },
 };
 
 /**
- * One fan's live doc changed: update the shared total, then their activity.
- * @param {object} args - `{ db, kind, uid, groupId, season, matchId, before, after }`.
+ * One fan's live doc changed: queue the change for the shared total (see
+ * voteQueue.js), then update their activity.
+ * @param {object} args - `{ db, kind, uid, groupId, season, matchId, before,
+ *   after, schedule, isMember }`.
  * @return {Promise<object>} `{ applied, reason? }`.
  */
-async function applyLiveWrite({ db, kind, uid, groupId, season, matchId, before, after }) {
-  const spec = LIVE_KINDS[kind];
-  const delta = spec.delta(before, after);
+async function applyLiveWrite({
+  db, kind, uid, groupId, season, matchId, before, after, schedule = null, isMember = hasGroupRole,
+}) {
+  const delta = LIVE_KINDS[kind].delta(before, after);
   if (delta.size === 0) return { applied: false, reason: "no-change" };
-  if (after && !(await hasGroupRole(db, groupId, uid))) {
+  if (after && !(await isMember(db, groupId, uid))) {
     return { applied: false, reason: "not-member" };
   }
-  await incrementPaths(seasonRef(db, groupId, season).collection(spec.collection).doc(matchId), delta);
-  await refreshActivity(db, { uid, groupId, season, matchId });
+  await queueVotes({ db, groupId, season, matchId, deltas: { [kind]: delta }, schedule });
+  await refreshActivity(db, { uid, groupId, season, matchId }, { kind, after });
   return { applied: true };
 }
 
 /**
  * Ratings and the MOTM vote from one write of a fan's match doc.
  *
- * Four docs per rated player, as the client used to batch them: the match
- * average, the player's match history, the player's season total, and the
- * MOTM tally on the match doc.
+ * The publish adds each rating to the match average, the player's match
+ * history and the player's season total, and the MOTM vote to the match doc.
  *
- * @param {object} args - `{ db, uid, groupId, season, matchId, before, after }`.
+ * @param {object} args - `{ db, uid, groupId, season, matchId, before, after,
+ *   schedule, isMember }`.
  * @return {Promise<object>} `{ applied, reason?, players? }`.
  */
-async function applyRatingWrite({ db, uid, groupId, season, matchId, before, after }) {
+async function applyRatingWrite({
+  db, uid, groupId, season, matchId, before, after, schedule = null, isMember = hasGroupRole,
+}) {
   const ratings = ratingDelta(before, after);
   const motm = motmDelta(before, after);
   if (ratings.size === 0 && motm.size === 0) return { applied: false, reason: "no-change" };
-  if (after && !(await hasGroupRole(db, groupId, uid))) {
+  if (after && !(await isMember(db, groupId, uid))) {
     return { applied: false, reason: "not-member" };
   }
 
-  const base = seasonRef(db, groupId, season);
-  const batch = db.batch();
+  const flat = new Map();
   for (const [playerId, { submits, rating }] of ratings) {
-    const inc = {
-      totalSubmits: FieldValue.increment(submits),
-      totalRating: FieldValue.increment(rating),
-    };
-    batch.set(base.collection("playerRatings").doc(matchId).collection("players").doc(playerId), inc, { merge: true });
-    batch.set(base.collection("players").doc(playerId).collection("matches").doc(matchId), inc, { merge: true });
-    batch.set(base.collection("players").doc(playerId), inc, { merge: true });
+    if (submits !== 0) flat.set(`${playerId}.s`, submits);
+    if (rating !== 0) flat.set(`${playerId}.r`, rating);
   }
-  if (motm.size > 0) {
-    batch.set(
-      base.collection("playerRatings").doc(matchId),
-      toNested(motm, (v) => FieldValue.increment(v)),
-      { merge: true },
-    );
-  }
-  await batch.commit();
+  await queueVotes({ db, groupId, season, matchId, deltas: { ratings: flat, motm }, schedule });
   return { applied: true, players: ratings.size };
 }
 
@@ -253,9 +241,11 @@ async function writeRebuiltRatings({ db, season, rebuilt, dryRun = false }) {
 
     const batch = db.batch();
     let changed = false;
+    const players = {};
     for (const playerId of new Set([...stored.keys(), ...totals.players.keys()])) {
       const was = stored.get(playerId) ?? { submits: 0, rating: 0 };
       const now = totals.players.get(playerId) ?? { submits: 0, rating: 0 };
+      players[playerId] = { totalSubmits: now.submits, totalRating: now.rating };
       if (was.submits === now.submits && Math.abs(was.rating - now.rating) < 1e-9) continue;
       changed = true;
       const absolute = { totalSubmits: now.submits, totalRating: now.rating };
@@ -281,6 +271,8 @@ async function writeRebuiltRatings({ db, season, rebuilt, dryRun = false }) {
     }
 
     if (!changed) continue;
+    // The same numbers again on the match doc, the one doc match pages read.
+    batch.set(matchRef, { players }, { mergeFields: ["players"] });
     fixed += 1;
     if (!dryRun) await batch.commit();
   }

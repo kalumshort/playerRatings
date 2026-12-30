@@ -33,7 +33,7 @@ import { competitionById } from "@/lib/config/competitions";
 import { buildManagerSeasons, type ManagerSeason } from "@/lib/manager/approval";
 import { buildMonthlyAwards, type MonthAward } from "@/lib/awards/awards";
 import { sortPolls, type TransferPoll } from "@/lib/transfers/polls";
-import { slimFixtures } from "@/lib/seo/slimFixtures";
+import { plainDeep, slimFixtures } from "@/lib/seo/slimFixtures";
 import {
   EMPTY_TOTALS,
   type SeasonPicksResult,
@@ -755,8 +755,10 @@ export async function getFixtureByIdServer(
       return null;
     }
 
-    // Return the data with the ID injected
-    return { id: doc.id, ...doc.data() } as Fixture;
+    // Return the data with the ID injected. Timestamps become millis: the push
+    // milestones are stamped on this doc (`notified`), and one Timestamp
+    // reaching a client component takes the whole match page down.
+    return { id: doc.id, ...plainDeep(doc.data()) } as Fixture;
   } catch (error) {
     console.error("❌ [Admin] Error fetching fixture by ID:", error);
     // Returning null allows the Page Component to trigger notFound()
@@ -856,30 +858,29 @@ export async function getMatchPlayerRatingsServer(
       .collection("seasons")
       .doc(currentYear);
 
-    // 1. Fetch the actual ratings for each player (The 'players' sub-collection)
-    const playersSnapshot = await baseRef
-      .collection("playerRatings")
-      .doc(matchId)
-      .collection("players")
-      .get();
+    // One doc: the MOTM tally, and every player's totals in a `players` map.
+    const matchRef = baseRef.collection("playerRatings").doc(matchId);
+    const matchDoc = await matchRef.get();
+    const { players: map, ...motm } = matchDoc.data() ?? {};
 
     // Keyed by playerId, matching the client thunk and the shape the store
-    // declares. This used to be an array, which meant the same Redux slot held
-    // two incompatible shapes depending on which path filled it.
+    // declares.
     const players: Record<string, any> = {};
-    playersSnapshot.docs.forEach((doc) => {
-      players[doc.id] = { id: doc.id, ...doc.data() };
-    });
-
-    // 2. Fetch the aggregate MOTM/Rating summary (The document at the matchId level)
-    const motmDoc = await baseRef
-      .collection("playerRatings")
-      .doc(matchId)
-      .get();
+    if (map) {
+      Object.entries(map).forEach(([id, totals]) => {
+        players[id] = { id, ...(totals as object) };
+      });
+    } else {
+      // Rated before the map existed: a doc per player.
+      const playersSnapshot = await matchRef.collection("players").get();
+      playersSnapshot.docs.forEach((doc) => {
+        players[doc.id] = { id: doc.id, ...doc.data() };
+      });
+    }
 
     return {
       players,
-      motm: motmDoc.exists ? { id: motmDoc.id, ...motmDoc.data() } : null,
+      motm: matchDoc.exists ? { id: matchDoc.id, ...motm } : null,
     };
   } catch (error) {
     console.error("❌ [Admin] Error fetching match player ratings:", error);
@@ -1267,20 +1268,27 @@ export const getSeasonSquadServer = cache(
  * Every player's season totals for a group: playerId → season doc
  * (`totalRating`, `totalSubmits`, ...). The same docs the client's season
  * ratings fetch reads, shaped the same way, so they can seed the store.
+ * Cached for a minute: about 26 docs, wanted by every club home visit.
  */
 export const getSeasonPlayerRatingsServer = cache(
   async (groupId: string, season: string): Promise<Record<string, any>> => {
     try {
-      const snap = await adminDb
-        .collection("groups")
-        .doc(String(groupId))
-        .collection("seasons")
-        .doc(String(season))
-        .collection("players")
-        .get();
-      const out: Record<string, any> = {};
-      for (const d of snap.docs) out[d.id] = { ...plain(d.data()), id: d.id };
-      return out;
+      return await unstable_cache(
+        async () => {
+          const snap = await adminDb
+            .collection("groups")
+            .doc(String(groupId))
+            .collection("seasons")
+            .doc(String(season))
+            .collection("players")
+            .get();
+          const out: Record<string, any> = {};
+          for (const d of snap.docs) out[d.id] = { ...plain(d.data()), id: d.id };
+          return out;
+        },
+        ["season-player-ratings", String(groupId), String(season)],
+        { revalidate: 60 },
+      )();
     } catch (error) {
       console.error("❌ Season player ratings read failed:", error);
       return {};
@@ -1492,9 +1500,9 @@ export const getSeasonPicksServer = cache((groupId: string, season: string) =>
 );
 
 /**
- * The club home's server seed: the club's fixtures trimmed by slimFixtures.
- * Cached for a minute; the live listener and the client's full fetch take
- * over after hydration.
+ * The club's fixtures trimmed by slimFixtures: the club pages' server render,
+ * and /api/club-fixtures for the browser. Cached for a minute; a match page
+ * follows its own fixture live.
  */
 export const getClubHomeFixturesServer = cache((clubId: string, season: string) =>
   unstable_cache(

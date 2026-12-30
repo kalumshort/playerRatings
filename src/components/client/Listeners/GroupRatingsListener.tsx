@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useDispatch } from "react-redux";
-import { Timestamp, collection, doc, onSnapshot } from "firebase/firestore";
+import { Timestamp, doc, onSnapshot } from "firebase/firestore";
 import { clientDB } from "@/lib/firebase/client";
 import {
   fetchMatchPlayerRatingsAction,
@@ -36,11 +36,11 @@ const sanitize = (data: any) => {
  * "STADIUM AVG" on the pitch view and the FanMOTMHighlight winner all stayed
  * frozen at page load, and never even included the viewer's own vote.
  *
- * Two subscriptions, because the data sits at two levels:
- *   playerRatings/{matchId}          -> the MOTM tally
- *   playerRatings/{matchId}/players  -> per-player totalRating / totalSubmits
- *
- * Both are covered by `read: if canReadGroup(groupId)` in firestore.rules.
+ * One doc, playerRatings/{matchId}: the MOTM tally and a `players` map of
+ * totalRating / totalSubmits, refreshed at most every 15 seconds. The page used
+ * to listen to a doc per player as well, and paid for each on every vote. A
+ * match rated before the map existed has none; the server render's copy of
+ * those ratings stands.
  */
 export const GroupRatingsListener = ({
   groupId,
@@ -63,72 +63,35 @@ export const GroupRatingsListener = ({
     const year = String(currentYear);
     const basePath = `groups/${gid}/seasons/${year}/playerRatings`;
 
-    const logError = (label: string) => (error: any) => {
-      console.error(
-        "%c🚨 [RatingsListener] Firestore Error:",
-        "color: #ef4444; font-weight: bold;",
-      );
-      console.error(`Path: ${basePath}/${mid}${label}`);
-      console.error("Message:", error.message);
-    };
-
-    // 1. Per-player aggregates.
-    // normalizePlayerRatings in the slice already accepts the array-of-
-    // { id, ...data } shape, so no reducer change is needed for this writer.
-    const unsubPlayers = onSnapshot(
-      collection(
-        clientDB,
-        "groups",
-        gid,
-        "seasons",
-        year,
-        "playerRatings",
-        mid,
-        "players",
-      ),
-      (snapshot) => {
-        const players = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...sanitize(d.data()),
-        }));
-
-        const fingerprint = JSON.stringify(players);
-        if (lastPlayersRef.current === fingerprint) return;
-        lastPlayersRef.current = fingerprint;
-
-        dispatch(
-          fetchMatchPlayerRatingsAction({
-            groupId: gid,
-            matchId: mid,
-            data: players,
-          }),
-        );
-      },
-      logError("/players"),
-    );
-
-    // 2. MOTM tally on the match doc.
-    const unsubMotm = onSnapshot(
+    return onSnapshot(
       doc(clientDB, "groups", gid, "seasons", year, "playerRatings", mid),
       (snapshot) => {
         if (!snapshot.exists()) return;
+        const { players, ...motm } = sanitize(snapshot.data());
 
-        const data = sanitize(snapshot.data());
-        const fingerprint = JSON.stringify(data);
-        if (lastMotmRef.current === fingerprint) return;
-        lastMotmRef.current = fingerprint;
+        const playersPrint = JSON.stringify(players ?? null);
+        if (players && lastPlayersRef.current !== playersPrint) {
+          lastPlayersRef.current = playersPrint;
+          dispatch(
+            fetchMatchPlayerRatingsAction({ groupId: gid, matchId: mid, data: players }),
+          );
+        }
 
-        dispatch(
-          matchMotmVotesAction({ groupId: gid, matchId: mid, data }),
-        );
+        const motmPrint = JSON.stringify(motm);
+        if (lastMotmRef.current !== motmPrint) {
+          lastMotmRef.current = motmPrint;
+          dispatch(matchMotmVotesAction({ groupId: gid, matchId: mid, data: motm }));
+        }
       },
-      logError(""),
+      (error) => {
+        console.error(
+          "%c🚨 [RatingsListener] Firestore Error:",
+          "color: #ef4444; font-weight: bold;",
+        );
+        console.error(`Path: ${basePath}/${mid}`);
+        console.error("Message:", error.message);
+      },
     );
-
-    return () => {
-      unsubPlayers();
-      unsubMotm();
-    };
   }, [groupId, matchId, currentYear, dispatch]);
 
   return null;

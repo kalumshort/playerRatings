@@ -108,6 +108,8 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
     addRatingContribution,
     writeRebuiltRatings,
   } = require("../gamification/liveStore");
+  const { publishMatch } = require("../gamification/voteQueue");
+  const publish = () => publishMatch({ db, groupId: "g1", season: "2026", matchId: "m1" });
 
   const reset = () =>
     fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/live-test/databases/(default)/documents`, { method: "DELETE" });
@@ -120,6 +122,7 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
     const k = { db, kind: "moods", uid: "fan", groupId: "g1", season: "2026", matchId: "m1" };
     assert.equal((await applyLiveWrite({ ...k, before: null, after: { taps: { 12: "happy" } } })).applied, true);
     assert.equal((await applyLiveWrite({ ...k, uid: "stranger", before: null, after: { taps: { 12: "sad" } } })).reason, "not-member");
+    await publish();
     assert.deepEqual((await db.doc(`${base}/fixtureMoods/m1`).get()).data(), { 12: { happy: 1 } });
   });
 
@@ -134,14 +137,40 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
     assert.equal(row.xp, 2); // min(3 claimed, 2 verified) x 1 XP
   });
 
+  test("[emulator] taps past the XP cap change nothing; dropping back under it does", async () => {
+    await reset();
+    await db.doc("groupUsers/g1/members/fan").set({});
+    await db.doc("fixtures/2026/fixtures/m1").set({ timestamp: 1798761600 });
+    await db.doc("users/fan/groups/g1/seasons/2026/matches/m1").set({ liveVotes: 9 });
+    const k = { db, kind: "live", uid: "fan", groupId: "g1", season: "2026", matchId: "m1" };
+    const hot = (n) => ({ stances: Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, { mood: "hot", moodMinute: 5 }])) });
+    const voter = db.doc(`${base}/livePlayerStats/m1/voters/fan`);
+    const xp = async () => (await db.doc("userSeasonProgress/2026_g1_fan").get()).get("xp");
+    const move = async (from, to) => {
+      await voter.set(hot(to));
+      await applyLiveWrite({ ...k, before: from ? hot(from) : null, after: hot(to) });
+    };
+    await move(0, 5);
+    assert.equal(await xp(), 10);
+    await move(5, 7);
+    assert.equal(await xp(), 10);
+    await move(7, 2);
+    assert.equal(await xp(), 4);
+  });
+
   test("[emulator] ratings and MOTM land on all four docs and follow changes", async () => {
+    await reset();
+    await db.doc("groupUsers/g1/members/fan").set({});
     const k = { db, uid: "fan", groupId: "g1", season: "2026", matchId: "m1" };
     await applyRatingWrite({ ...k, before: null, after: { players: { p1: 7 }, motmVote: "p1" } });
     await applyRatingWrite({ ...k, before: { players: { p1: 7 }, motmVote: "p1" }, after: { players: { p1: 9 }, motmVote: "p2" } });
+    await publish();
     assert.deepEqual((await db.doc(`${base}/playerRatings/m1/players/p1`).get()).data(), { totalSubmits: 1, totalRating: 9 });
     assert.deepEqual((await db.doc(`${base}/players/p1/matches/m1`).get()).data(), { totalSubmits: 1, totalRating: 9 });
     assert.deepEqual((await db.doc(`${base}/players/p1`).get()).data(), { totalSubmits: 1, totalRating: 9 });
-    assert.deepEqual((await db.doc(`${base}/playerRatings/m1`).get()).data(), { motmTotalVotes: 1, playerVotes: { p1: 0, p2: 1 } });
+    assert.deepEqual((await db.doc(`${base}/playerRatings/m1`).get()).data(), {
+      motmTotalVotes: 1, playerVotes: { p2: 1 }, players: { p1: { totalSubmits: 1, totalRating: 9 } },
+    });
   });
 
   test("[emulator] the rebuild repairs a match and moves the season total by the same amount", async () => {
@@ -153,6 +182,7 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
     assert.equal(await writeRebuiltRatings({ db, season: "2026", rebuilt }), 1);
     assert.deepEqual((await db.doc(`${base}/playerRatings/m1/players/p1`).get()).data(), { totalSubmits: 1, totalRating: 9 });
     assert.deepEqual((await db.doc(`${base}/players/p1`).get()).data(), { totalSubmits: 8, totalRating: 64 });
+    assert.deepEqual((await db.doc(`${base}/playerRatings/m1`).get()).get("players"), { p1: { totalSubmits: 1, totalRating: 9 } });
     assert.equal(await writeRebuiltRatings({ db, season: "2026", rebuilt }), 0);
   });
 }

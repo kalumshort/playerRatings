@@ -23,6 +23,8 @@ import { GroupRatingsListener } from "../Listeners/GroupRatingsListener";
 import { selectFixtureById } from "@/lib/redux/selectors/fixturesSelectors";
 import { isFinished, isLive } from "@/lib/utils/football-logic";
 import { FixtureServerDataProvider } from "./FixtureServerData";
+import { MatchPulseProvider } from "@/context/MatchPulseProvider";
+import { useClubView } from "@/context/ClubViewProvider";
 
 export default function FixtureClientWrapper({
   initialFixture,
@@ -34,6 +36,7 @@ export default function FixtureClientWrapper({
   currentYear,
 }: any) {
   const { user } = useAuth();
+  const { isGuestView } = useClubView();
   const dispatch = useDispatch();
   const theme = useTheme();
 
@@ -52,14 +55,21 @@ export default function FixtureClientWrapper({
     selectFixtureById(state, matchId),
   );
 
+  // Live updates are for members. A visitor to a public club sees the page as
+  // it stood when it loaded, because an open page is billed for every update
+  // and a public link can bring in any number of them. The score is the
+  // exception on the club hubs, which exist to bring visitors in.
+  const isMember = !isGuestView;
+  const followScore = isMember || !group?.plan;
+
   // 2. DATA MERGING STRATEGY
-  // Use the live fixture from Redux if it exists (real-time),
+  // Use the live fixture from Redux while it's being kept up to date,
   // otherwise fallback to initialFixture (Server Side Props)
   // Spread, not ||: the store's copy can be a trimmed one from the club home's
   // server seed, and the page's own server read has the fields it dropped.
   const fixture = useMemo(
-    () => (liveFixture ? { ...initialFixture, ...liveFixture } : initialFixture),
-    [liveFixture, initialFixture],
+    () => (followScore && liveFixture ? { ...initialFixture, ...liveFixture } : initialFixture),
+    [followScore, liveFixture, initialFixture],
   );
 
   // Seed the store from the server props DURING render, not in an effect.
@@ -102,22 +112,35 @@ export default function FixtureClientWrapper({
   // Ratings only exist from 80' onwards, so a pre-match or postponed page has
   // no reason to hold two idle subscriptions open.
   const showRatings = isLive(fixture) || isFinished(fixture);
+  const phase = isLive(fixture) ? "live" : isFinished(fixture) ? "finished" : "other";
 
   return (
     <FixtureServerDataProvider value={serverData}>
+    <MatchPulseProvider
+      groupId={String(groupId ?? "")}
+      matchId={String(matchId)}
+      currentYear={String(currentYear)}
+      phase={phase}
+      isMember={isMember}
+    >
     <Box sx={{ width: "100%", pb: 5 }}>
       {/* --- REAL-TIME LISTENERS --- */}
-      <FixtureListener
-        fixtureId={matchId}
-        currentYear={currentYear}
-        clubId={clubId}
-      />
-      <GroupPredictionsListener
-        groupId={groupId}
-        matchId={matchId}
-        currentYear={currentYear}
-      />
-      {showRatings && (
+      {followScore && (
+        <FixtureListener
+          fixtureId={matchId}
+          currentYear={currentYear}
+          clubId={clubId}
+        />
+      )}
+      {/* Predictions close at kick-off; after that the server's copy is final. */}
+      {isMember && isPreMatch && (
+        <GroupPredictionsListener
+          groupId={groupId}
+          matchId={matchId}
+          currentYear={currentYear}
+        />
+      )}
+      {isMember && showRatings && (
         <GroupRatingsListener
           groupId={groupId}
           matchId={matchId}
@@ -151,9 +174,8 @@ export default function FixtureClientWrapper({
           Before hydration we emit both and let the CSS media query pick — the
           original behaviour, correct on first paint and fully server-rendered.
           Once mounted we drop to a single tree, so a phone no longer keeps the
-          whole desktop hub alive (recharts, masonry, framer-motion, and a
-          second onSnapshot on the same mood doc) and re-renders it on every
-          Redux tick.
+          whole desktop hub alive (recharts, masonry, framer-motion) and
+          re-renders it on every Redux tick.
         */}
         {!mounted || isDesktop ? (
           <Box
@@ -182,6 +204,7 @@ export default function FixtureClientWrapper({
         ) : null}
       </Box>
     </Box>
+    </MatchPulseProvider>
     </FixtureServerDataProvider>
   );
 }

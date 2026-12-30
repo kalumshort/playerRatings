@@ -100,6 +100,9 @@ jobs:
       - name: Private club plans
         run: npm run test:clubplans
 
+      - name: Live totals on the match page
+        run: npm run test:live
+
       - name: Player of the Month and badges
         run: npm run test:awards
 
@@ -146,8 +149,10 @@ jobs:
       - name: Functions tests (pure and emulator)
         run: npm --prefix functions test
 
-      - name: Club billing, email and referrals (emulator)
+      - name: Live votes, club billing, email and referrals (emulator)
         run: |
+          npm --prefix functions run test:live
+          npm --prefix functions run test:votes
           npm --prefix functions run test:clubs
           npm --prefix functions run test:email
           npm --prefix functions run test:referrals

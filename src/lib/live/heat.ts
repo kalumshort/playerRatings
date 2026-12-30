@@ -52,6 +52,8 @@ export interface LiveStatsDoc {
   live?: Record<string, LivePlayerCounts>;
   /** Distinct fans who have cast at least one stance this match. */
   voterCount?: number;
+  /** On the live summary only: momentum worked out on the server, by player. */
+  momentum?: Record<string, number>;
   /** Minute buckets, keyed by elapsed minute as a string. */
   [minute: string]: any;
 }
@@ -243,9 +245,9 @@ export const stanceDelta = (
  * Applies the difference between the fan's confirmed and pending stances on
  * top of the server's `live` map.
  *
- * Self-correcting by construction: it is always a diff against what the server
- * last confirmed, so once the snapshot catches up the delta is zero and the
- * overlay vanishes on its own. No timers, no reconciliation pass.
+ * `confirmed` is what the counts already include, which trails the fan's own
+ * doc by up to 15 seconds (see useCounted). Once the counts catch up the
+ * difference is zero and the overlay vanishes.
  */
 export const overlayStances = (
   live: Record<string, LivePlayerCounts>,
@@ -306,6 +308,7 @@ const momentumFor = (
   playerId: string,
   currentMinute: number,
 ): number => {
+  if (stats.momentum) return stats.momentum[playerId] ?? 0;
   let net = 0;
   for (let i = 0; i < MOMENTUM_WINDOW; i += 1) {
     const minute = currentMinute - i;

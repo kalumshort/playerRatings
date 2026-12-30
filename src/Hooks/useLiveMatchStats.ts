@@ -5,12 +5,13 @@ import { doc, onSnapshot } from "firebase/firestore";
 
 import { clientDB } from "@/lib/firebase/client";
 import { castLivePlayerVote } from "@/lib/firebase/client-actions";
+import { useMatchPulse } from "@/context/MatchPulseProvider";
+import useCounted from "@/Hooks/useCounted";
 import {
   computeHeatBoard,
   emptyHeat,
   overlayStances,
   type LivePlayerCounts,
-  type LiveStatsDoc,
   type PlayerHeat,
   type PlayerStance,
   type StanceMap,
@@ -36,8 +37,9 @@ const sameStance = (a?: PlayerStance, b?: PlayerStance) =>
 /**
  * Everything the live pitch knows about the crowd.
  *
- * Two listeners: the group's aggregate (what everyone thinks) and, for a signed-in
- * member, their own stance doc (what YOU think). The hook owns the write too,
+ * Two sources: the page's live summary (what everyone thinks, see
+ * MatchPulseProvider) and, for a signed-in member, a listener on their own
+ * stance doc (what YOU think). The hook owns the write too,
  * because the optimistic overlay and the write have to agree on what a stance
  * change means — splitting them across a hook and a component is how they drift.
  */
@@ -50,7 +52,8 @@ export default function useLiveMatchStats({
   canVote = false,
   xpCapReached = false,
 }: UseLiveMatchStatsArgs) {
-  const [liveStats, setLiveStats] = useState<LiveStatsDoc>({});
+  const { pulse } = useMatchPulse();
+  const liveStats = pulse.live;
   /** The stances the server has acknowledged. */
   const [confirmed, setConfirmed] = useState<StanceMap>({});
   /** Stances tapped but not yet acknowledged. Painted immediately. */
@@ -58,26 +61,16 @@ export default function useLiveMatchStats({
 
   const basePath = `groups/${groupId}/seasons/${currentYear}/livePlayerStats`;
 
-  // 1. THE CROWD
-  useEffect(() => {
-    if (!fixtureId || !groupId) return;
+  /** The fan's stances now, pending ones included. */
+  const myStances = useMemo(
+    () => ({ ...confirmed, ...pending }),
+    [confirmed, pending],
+  );
+  // Which of them the crowd's counts already include. The counts trail a tap
+  // by up to 15 seconds, well after the fan's own doc has confirmed it.
+  const { counted, reset: resetCounted } = useCounted(myStances, pulse.publishedAt, sameStance);
 
-    const unsubscribe = onSnapshot(
-      doc(clientDB, basePath, String(fixtureId)),
-      (snap) => {
-        // A match nobody has voted in has no doc at all. Reset rather than
-        // holding the previous fixture's numbers when the id changes.
-        setLiveStats(snap.exists() ? (snap.data() as LiveStatsDoc) : {});
-      },
-      (error) => {
-        console.error("❌ Live Stats Subscription Error:", error);
-      },
-    );
-
-    return () => unsubscribe();
-  }, [basePath, fixtureId, groupId]);
-
-  // 2. YOUR OWN STANCES
+  // YOUR OWN STANCES
   // Skipped entirely for guests and finished matches — a listener nobody can
   // act on is a socket and a read for nothing.
   useEffect(() => {
@@ -86,10 +79,15 @@ export default function useLiveMatchStats({
       return;
     }
 
+    let loaded = false;
     const unsubscribe = onSnapshot(
       doc(clientDB, basePath, String(fixtureId), "voters", userId),
       (snap) => {
-        setConfirmed(snap.exists() ? (snap.data()?.stances ?? {}) : {});
+        const stances: StanceMap = snap.exists() ? (snap.data()?.stances ?? {}) : {};
+        // Stances held before the page opened are in the crowd's counts.
+        if (!loaded) resetCounted(stances);
+        loaded = true;
+        setConfirmed(stances);
       },
       (error) => {
         console.error("❌ Live Stance Subscription Error:", error);
@@ -97,11 +95,10 @@ export default function useLiveMatchStats({
     );
 
     return () => unsubscribe();
-  }, [basePath, fixtureId, groupId, userId, canVote]);
+  }, [basePath, fixtureId, groupId, userId, canVote, resetCounted]);
 
-  // Drop pending entries the server has caught up with. Not required for
-  // correctness — overlayStances diffs against `confirmed`, so a matched entry
-  // already contributes nothing — but it keeps the map from growing all match.
+  // Drop pending entries the server has caught up with, so the map doesn't
+  // grow all match.
   useEffect(() => {
     setPending((current) => {
       const stale = Object.keys(current).filter((id) =>
@@ -115,18 +112,13 @@ export default function useLiveMatchStats({
   }, [confirmed]);
 
   const liveCounts: Record<string, LivePlayerCounts> = useMemo(
-    () => overlayStances(liveStats.live ?? {}, confirmed, pending),
-    [liveStats.live, confirmed, pending],
+    () => overlayStances(liveStats.live ?? {}, counted, myStances),
+    [liveStats.live, counted, myStances],
   );
 
   const heatBoard = useMemo(
     () => computeHeatBoard(liveStats, elapsed, liveCounts),
     [liveStats, elapsed, liveCounts],
-  );
-
-  const myStances = useMemo(
-    () => ({ ...confirmed, ...pending }),
-    [confirmed, pending],
   );
 
   const voterCount = Math.max(Number(liveStats.voterCount) || 0, 0);
@@ -174,7 +166,7 @@ export default function useLiveMatchStats({
   );
 
   return {
-    /** Raw document — the Full Time story and the sub list read the timeline. */
+    /** The crowd's live summary; the sub list reads its `sub_req_*` counts. */
     liveStats,
     /** Per-player crowd verdict, keyed by player id. */
     heatBoard,

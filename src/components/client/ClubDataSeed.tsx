@@ -27,7 +27,7 @@ export default function ClubDataSeed({
   season: string;
   squad?: any;
   seasonRatings?: Record<string, any> | null;
-  /** A trimmed list (slimFixtures); the full one is fetched after hydration. */
+  /** The trimmed list (slimFixtures), the same one the browser would fetch. */
   fixtures?: any[] | null;
 }) {
   const dispatch = useDispatch<AppDispatch>();
@@ -45,7 +45,7 @@ export default function ClubDataSeed({
       );
     }
     if (fixtures) {
-      dispatch(setInitialFixtures({ clubId, year: season, fixtures, slim: true }));
+      dispatch(setInitialFixtures({ clubId, year: season, fixtures }));
     }
     if (seasonRatings) {
       dispatch(

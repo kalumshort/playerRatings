@@ -1,15 +1,6 @@
 "use client";
 
-import { clientDB } from "@/lib/firebase/client";
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  or,
-  orderBy,
-} from "firebase/firestore";
 
 // --- TYPES ---
 
@@ -19,8 +10,11 @@ interface FixturesState {
       [year: string]: any[];
     };
   };
-  /** `${clubId}_${year}` buckets holding a trimmed server seed. */
-  slim: Record<string, true>;
+  /**
+   * `${clubId}_${year}` buckets holding the whole season. A match page adds its
+   * own fixture and nothing else, so a bucket existing doesn't mean it's full.
+   */
+  complete: Record<string, true>;
   loading: boolean;
   loaded: boolean;
   error: string | null;
@@ -28,7 +22,7 @@ interface FixturesState {
 
 const initialState: FixturesState = {
   byClubId: {},
-  slim: {},
+  complete: {},
   loading: false,
   loaded: false,
   error: null,
@@ -51,36 +45,15 @@ export const fetchFixtures = createAsyncThunk(
     }
 
     try {
-      const matchesRef = collection(
-        clientDB,
-        "fixtures",
-        currentYear,
-        "fixtures",
+      const res = await fetch(
+        `/api/club-fixtures/${encodeURIComponent(clubId)}?season=${encodeURIComponent(currentYear)}`,
       );
-
-      const teamIdNumber = Number(clubId);
-
-      const q = query(
-        matchesRef,
-        or(
-          where("homeTeamId", "==", teamIdNumber),
-          where("awayTeamId", "==", teamIdNumber),
-        ),
-        orderBy("timestamp", "desc"),
-      );
-
-      const querySnapshot = await getDocs(q);
-
-      const fixtures = querySnapshot.docs
-        .map((doc) => ({ id: doc.id, ...doc.data() }))
-        .filter(
-          (fixture: any) =>
-            !["1371777", "1402829"].includes(String(fixture.id)),
-        );
+      if (!res.ok) throw new Error(`Fixtures request failed (${res.status})`);
+      const { fixtures } = (await res.json()) as { fixtures: any[] };
 
       return { clubId, year: currentYear, fixtures };
     } catch (error: any) {
-      console.error("[Fixtures Thunk] Firestore error:", error);
+      console.error("[Fixtures Thunk] Error:", error);
       return rejectWithValue(error.message);
     }
   },
@@ -94,13 +67,12 @@ const fixturesSlice = createSlice({
   reducers: {
     setInitialFixtures(
       state,
-      action: PayloadAction<{ clubId: string; year: string; fixtures: any[]; slim?: boolean }>,
+      action: PayloadAction<{ clubId: string; year: string; fixtures: any[] }>,
     ) {
-      const { clubId, year, fixtures, slim } = action.payload;
+      const { clubId, year, fixtures } = action.payload;
       if (!state.byClubId[clubId]) state.byClubId[clubId] = {};
       state.byClubId[clubId][year] = fixtures;
-      // A trimmed server seed: DataInitializer still fetches the full list.
-      if (slim) state.slim[`${clubId}_${year}`] = true;
+      state.complete[`${clubId}_${year}`] = true;
       state.loaded = true;
     },
 
@@ -146,10 +118,9 @@ const fixturesSlice = createSlice({
   extraReducers: (builder) => {
     builder
       .addCase(fetchFixtures.pending, (state, action) => {
-        // Upgrading a server seed to the full list happens in the background:
-        // the page already has something to show, so no skeleton.
+        // Refreshing a list the page already has: no skeleton.
         const { clubId, currentYear } = action.meta.arg;
-        if (state.byClubId[clubId]?.[currentYear]) return;
+        if (state.complete[`${clubId}_${currentYear}`]) return;
         state.loading = true;
         state.loaded = false;
         state.error = null;
@@ -158,7 +129,7 @@ const fixturesSlice = createSlice({
         const { clubId, year, fixtures } = action.payload;
         if (!state.byClubId[clubId]) state.byClubId[clubId] = {};
         state.byClubId[clubId][year] = fixtures;
-        delete state.slim[`${clubId}_${year}`];
+        state.complete[`${clubId}_${year}`] = true;
         state.loading = false;
         state.loaded = true;
       })

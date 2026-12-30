@@ -147,6 +147,11 @@ export default function GroupPrivacySettings({ group }: { group: any }) {
           );
         })}
       </Stack>
+
+      <Typography variant="caption" color="text.secondary" component="p" sx={{ ml: 1, mt: 1.5 }}>
+        In a public or restricted club, visitors see a match as it stood when they opened it. Members see
+        it update live.
+      </Typography>
     </Box>
   );
 }

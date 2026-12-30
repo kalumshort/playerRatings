@@ -1,7 +1,7 @@
 // Club home server seed: what the trimmed fixture list keeps.
 // Run with: npm run test:clubhome
 import assert from "node:assert/strict";
-import { slimFixtures } from "../src/lib/seo/slimFixtures.ts";
+import { plainDeep, slimFixtures } from "../src/lib/seo/slimFixtures.ts";
 
 let passed = 0;
 let failed = 0;
@@ -30,6 +30,19 @@ it("keeps heavy fields only for the latest and next match, and never players", (
   assert.deepEqual(byId.next.lineups, [1]);
   assert.equal(byId.latest.players, undefined);
   assert.equal(byId.old.updatedAt, 123); // Timestamps become millis
+});
+
+it("a match with push milestones on it can cross to the browser", () => {
+  class Timestamp { toMillis() { return 7; } }
+  const doc = { fixture: { id: 1 }, notified: { fullTime: new Timestamp() }, events: [{ at: new Timestamp() }] };
+  assert.deepEqual(plainDeep(doc), { fixture: { id: 1 }, notified: { fullTime: 7 }, events: [{ at: 7 }] });
+});
+
+it("keeps the last published XI when the latest match has none yet", () => {
+  const out = slimFixtures([fx("older", 50), fx("played", 100), { ...fx("justStarted", 200), lineups: [] }], 300);
+  const byId = Object.fromEntries(out.map((f) => [f.id, f]));
+  assert.deepEqual(byId.played.lineups, [1]);
+  assert.equal(byId.older.lineups, undefined);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

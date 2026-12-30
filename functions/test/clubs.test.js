@@ -43,6 +43,12 @@ test("member caps follow the plan; hubs and hand-made clubs have none", () => {
   assert.equal(plans.memberLimitFor({ plan: "pro", planStatus: "active" }), plans.PLANS.pro.memberLimit);
   assert.equal(plans.memberLimitFor({ plan: "pro", planStatus: "past_due" }), plans.PLANS.pro.memberLimit);
   assert.equal(plans.memberLimitFor({ plan: "pro", planStatus: "canceled" }), plans.PLANS.free.memberLimit);
+  assert.equal(plans.memberLimitFor({ plan: "creator", planStatus: "active" }), 2000);
+  assert.equal(plans.memberLimitFor({ plan: "channel", planStatus: "active" }), 10000);
+  assert.equal(plans.memberLimitFor({ plan: "partner", planStatus: "active", memberLimit: 25000 }), 25000);
+  assert.equal(plans.memberLimitFor({ plan: "partner", planStatus: "active" }), 10000, "a Partner with no cap set isn't unlimited");
+  assert.equal(plans.memberLimitFor({ plan: "partner", planStatus: "canceled", memberLimit: 25000 }), 30);
+  assert.equal(plans.memberLimitFor({ plan: "platinum", planStatus: "active" }), 30);
 });
 
 test("subscription states map to plan fields", () => {
@@ -63,6 +69,35 @@ test("subscription states map to plan fields", () => {
   assert.equal(plans.planFieldsFromSubscription(null).plan, "free");
   // Every field the webhook writes is one the rules lock.
   assert.deepEqual(Object.keys(active).sort(), [...plans.PLAN_FIELDS].sort());
+});
+
+test("a subscription's price names the plan; metadata does for hand-made ones", () => {
+  const sub = (lookup, metadata = {}, interval = "month") => ({
+    status: "active", metadata, items: { data: [{ price: { lookup_key: lookup, recurring: { interval } } }] },
+  });
+  assert.deepEqual(plans.planFromSubscription(sub("club_creator_season_99000", { plan: "pro" })), { plan: "creator", interval: "season" });
+  assert.deepEqual(plans.planFromSubscription(sub(null, { plan: "channel" }, "year")), { plan: "channel", interval: "season" });
+  assert.deepEqual(plans.planFromSubscription(sub("club_platinum_month_1", {})), { plan: "pro", interval: "month" });
+  const partner = plans.planFieldsFromSubscription(sub(null, { plan: "partner", memberLimit: "25000" }));
+  assert.equal(partner.plan, "partner");
+  assert.equal(partner.memberLimit, 25000);
+  assert.equal(plans.planFieldsFromSubscription(sub("club_creator_month_9900")).memberLimit, 2000);
+  assert.equal(plans.priceKey("pro", "season"), "club_pro_season_13000");
+});
+
+// What a full club costs in the busiest month the pricing was worked out for,
+// in pounds a member. Small clubs share less of the cost of a live match.
+test("every fixed price keeps 30% in the worst month, and a season is ten months", () => {
+  const worstCostPerMember = { pro: 0.0236, creator: 0.0195, channel: 0.019 };
+  for (const [name, cost] of Object.entries(worstCostPerMember)) {
+    const { month, season, memberLimit } = plans.PLANS[name];
+    const price = month / 100;
+    // VAT, then cards (1.5% + 20p), Managed Payments (3.5%) and Billing (0.7%).
+    const received = price / 1.2 - price * 0.057 - 0.2;
+    const kept = (received - memberLimit * cost) / price;
+    assert.ok(kept >= 0.3, `${name} keeps ${(kept * 100).toFixed(1)}%`);
+    assert.equal(season, month * 10);
+  }
 });
 
 // ── Emulator ────────────────────────────────────────────────────────────────
@@ -152,11 +187,44 @@ test("Free allows one admin", async () => {
 }, { emulator: true });
 
 // A stand-in for the Stripe client: just the calls billing.js makes.
-const fakeStripe = (subs) => ({
-  subscriptions: { retrieve: async (id) => subs[id] },
-  checkout: { sessions: { create: async (args) => ({ url: `https://checkout.test/${args.client_reference_id}`, args }) } },
-  billingPortal: { sessions: { create: async (args) => ({ url: `https://portal.test/${args.customer}` }) } },
-});
+const fakeStripe = (subs) => {
+  const made = { prices: [], configs: [], checkouts: [], portals: [] };
+  return {
+    made,
+    subscriptions: { retrieve: async (id) => subs[id] },
+    products: { create: async ({ id }) => {
+      if (made.prices.some((p) => p.product === id)) {
+        throw Object.assign(new Error("exists"), { code: "resource_already_exists" });
+      }
+      return { id };
+    } },
+    prices: {
+      list: async ({ lookup_keys: [key] }) => ({ data: made.prices.filter((p) => p.lookup_key === key) }),
+      create: async (args) => {
+        const price = { id: `price_${args.lookup_key}`, ...args };
+        made.prices.push(price);
+        return price;
+      },
+    },
+    checkout: { sessions: { create: async (args) => {
+      made.checkouts.push(args);
+      return { url: `https://checkout.test/${args.client_reference_id}` };
+    } } },
+    billingPortal: {
+      configurations: {
+        list: async () => ({ data: made.configs }),
+        create: async (args) => {
+          made.configs.push({ id: `bpc_${made.configs.length}`, ...args });
+          return made.configs.at(-1);
+        },
+      },
+      sessions: { create: async (args) => {
+        made.portals.push(args);
+        return { url: `https://portal.test/${args.customer}` };
+      } },
+    },
+  };
+};
 
 test("checkout is for the owner only and points back at the club", async () => {
   const stripe = fakeStripe({});
@@ -165,6 +233,21 @@ test("checkout is for the owner only and points back at the club", async () => {
   const res = await billing.createCheckout(db, stripe, "owner", club.groupId);
   assert.equal(res.url, `https://checkout.test/${club.groupId}`);
   await assert.rejects(billing.createPortal(db, stripe, "owner", club.groupId), /no billing yet/);
+}, { emulator: true });
+
+test("each plan is charged at its own price, made in Stripe once", async () => {
+  const stripe = fakeStripe({});
+  await Promise.all([1, 2].map(() =>
+    billing.createCheckout(db, stripe, "owner", club.groupId, { plan: "creator", interval: "season" })));
+  await billing.createCheckout(db, stripe, "owner", club.groupId, { plan: "creator", interval: "month" });
+  assert.deepEqual(
+    stripe.made.prices.map((p) => [p.product, p.unit_amount, p.recurring.interval, p.tax_behavior]),
+    [["11votes_club_creator", 99000, "year", "inclusive"], ["11votes_club_creator", 9900, "month", "inclusive"]],
+  );
+  assert.equal(stripe.made.checkouts[0].line_items[0].price, "price_club_creator_season_99000");
+  for (const args of [{ plan: "channel" }, { plan: "partner" }, { plan: "free" }, { plan: "constructor" }, { plan: "pro", interval: "week" }]) {
+    await assert.rejects(billing.createCheckout(db, stripe, "owner", club.groupId, args), /set up by email/);
+  }
 }, { emulator: true });
 
 test("the webhook upgrades the club once, then downgrades it on cancel", async () => {
@@ -195,6 +278,25 @@ test("the webhook upgrades the club once, then downgrades it on cancel", async (
   const portal = await billing.createPortal(db, stripe, "owner", club.groupId);
   assert.equal(portal.url, "https://portal.test/cus_1");
   await assert.rejects(billing.createCheckout(db, stripe, "owner", club.groupId), /already on Pro/);
+
+  // Paying already: moving up changes that subscription, never starts a second.
+  subs.sub_1.items = { data: [{ id: "si_1", price: { lookup_key: "club_pro_month_1300" } }] };
+  await billing.createCheckout(db, stripe, "owner", club.groupId, { plan: "creator" });
+  assert.equal(stripe.made.checkouts.length, 0);
+  assert.deepEqual(stripe.made.portals.at(-1).flow_data.subscription_update_confirm, {
+    subscription: "sub_1", items: [{ id: "si_1", price: "price_club_creator_month_9900", quantity: 1 }],
+  });
+  assert.equal(stripe.made.configs.length, 1);
+  assert.equal(stripe.made.configs[0].features.subscription_update.products.length, 2);
+
+  // Stripe then tells us about the new price, and the caps follow it.
+  subs.sub_1.items.data[0].price.lookup_key = "club_creator_month_9900";
+  await billing.handleStripeEvent(db, stripe, {
+    id: "evt_up", type: "customer.subscription.updated",
+    data: { object: { id: "sub_1", metadata: { groupId: club.groupId } } },
+  });
+  doc = (await db.doc(`groups/${club.groupId}`).get()).data();
+  assert.deepEqual([doc.plan, doc.planInterval, doc.memberLimit], ["creator", "month", 2000]);
 
   // An out-of-date "updated" event still lands on Stripe's current state.
   subs.sub_1 = { ...subs.sub_1, status: "canceled" };

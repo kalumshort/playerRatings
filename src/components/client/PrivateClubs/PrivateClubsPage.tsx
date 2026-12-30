@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 
 import { CONTACT_EMAIL } from "@/lib/config/brand";
-import { PLANS, proPriceLabel } from "@/lib/clubs/plans";
+import { PLANS, count, priceLabel, type PlanName } from "@/lib/clubs/plans";
 
 /**
  * The private-club pitch, aimed at any community that follows one Premier
@@ -53,6 +53,15 @@ import { PLANS, proPriceLabel } from "@/lib/clubs/plans";
  * callable. The plan claims map to functions/clubs/plans.js (the member and
  * admin caps are enforced in joinGroupByCode) and the price to src/lib/clubs/plans.ts.
  */
+
+/** What each plan's card says under its price. */
+const PLAN_LINES: Record<PlanName, string[]> = {
+  free: ["Every matchday tool, live", "Invite links with expiry and use limits", "1 admin besides you"],
+  pro: ["Everything in Free", `Up to ${PLANS.pro.adminLimit} admins`, "Cancel any time from billing"],
+  creator: ["Everything in Pro", `Up to ${PLANS.creator.adminLimit} admins`, "Switch plan any time from billing"],
+  channel: ["Everything in Creator", `Up to ${PLANS.channel.adminLimit} admins`, "We set it up with you"],
+  partner: [],
+};
 
 const Eyebrow = ({ children }: { children: React.ReactNode }) => (
   <Box
@@ -683,50 +692,76 @@ export default function PrivateClubsPage() {
       </Container>
 
       {/* ── PRICING ──────────────────────────────────────────────────── */}
-      <Container maxWidth="md" sx={{ pb: { xs: 8, md: 12 } }}>
+      <Container maxWidth="lg" sx={{ pb: { xs: 8, md: 12 } }}>
         <Stack spacing={2} sx={{ mb: 4, textAlign: "center", alignItems: "center" }}>
           <Eyebrow>PRICING</Eyebrow>
-          <SectionTitle>Free to start. Pro when you grow.</SectionTitle>
+          <SectionTitle>Free to start. Room for a whole channel.</SectionTitle>
+          <Typography color="text.secondary">
+            Pay for a season and get 12 months for the price of 10. Prices include VAT.
+          </Typography>
         </Stack>
         <Grid container spacing={3}>
-          {[
-            {
-              name: "Free",
-              price: "£0",
-              lines: [
-                `Up to ${PLANS.free.memberLimit} members`,
-                "Every matchday tool your members get on a club hub",
-                "Invite links with expiry and use limits",
-                `${PLANS.free.adminLimit} admin besides you`,
-              ],
-            },
-            {
-              name: "Pro",
-              price: proPriceLabel(),
-              lines: [
-                `Up to ${PLANS.pro.memberLimit} members`,
-                "Everything in Free",
-                `Up to ${PLANS.pro.adminLimit} admins`,
-                "Cancel any time from billing",
-              ],
-            },
-          ].map((tier) => (
-            <Grid key={tier.name} size={{ xs: 12, sm: 6 }}>
-              <Paper sx={{ p: { xs: 3, md: 4 }, height: "100%" }}>
-                <Typography variant="h5" sx={{ fontWeight: 800 }}>
-                  {tier.name}
+          {(["free", "pro", "creator", "channel"] as const).map((id) => {
+            const plan = PLANS[id];
+            return (
+              <Grid key={id} size={{ xs: 12, sm: 6, md: 3 }}>
+                <Paper sx={{ p: 3, height: "100%", display: "flex", flexDirection: "column" }}>
+                  <Typography variant="h5" component="h3" sx={{ fontWeight: 800 }}>
+                    {plan.name}
+                  </Typography>
+                  <Typography color="text.secondary" sx={{ mb: 2 }}>
+                    Up to {count(plan.memberLimit!)} members
+                  </Typography>
+                  <Typography sx={{ color: "primary.main", fontWeight: 800, fontSize: "1.25rem" }}>
+                    {priceLabel(id)}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                    {plan.season ? `or ${priceLabel(id, "season")}` : "No card needed"}
+                  </Typography>
+                  <Stack spacing={1} sx={{ mb: 3, flexGrow: 1 }}>
+                    {PLAN_LINES[id].map((line) => (
+                      <Typography key={line} variant="body2" color="text.secondary">
+                        {line}
+                      </Typography>
+                    ))}
+                  </Stack>
+                  {plan.selfServe ? (
+                    <Button component={Link} href="/private-clubs/new" variant={id === "free" ? "outlined" : "contained"} disableElevation>
+                      {id === "free" ? "Start free" : `Start, then go ${plan.name}`}
+                    </Button>
+                  ) : (
+                    <Button component="a" href={`mailto:${CONTACT_EMAIL}?subject=${plan.name}%20plan`} variant="contained" disableElevation>
+                      Talk to us
+                    </Button>
+                  )}
+                </Paper>
+              </Grid>
+            );
+          })}
+          <Grid size={12}>
+            <Paper
+              sx={{
+                p: 3,
+                display: "flex",
+                flexDirection: { xs: "column", sm: "row" },
+                gap: 2,
+                alignItems: { sm: "center" },
+                justifyContent: "space-between",
+              }}
+            >
+              <Box>
+                <Typography variant="h5" component="h3" sx={{ fontWeight: 800 }}>
+                  {PLANS.partner.name}
                 </Typography>
-                <Typography sx={{ color: "primary.main", fontWeight: 800, mb: 2 }}>{tier.price}</Typography>
-                <Stack spacing={1}>
-                  {tier.lines.map((line) => (
-                    <Typography key={line} color="text.secondary">
-                      {line}
-                    </Typography>
-                  ))}
-                </Stack>
-              </Paper>
-            </Grid>
-          ))}
+                <Typography color="text.secondary">
+                  More than {count(PLANS.channel.memberLimit!)} members? We&apos;ll agree a size and a price with you.
+                </Typography>
+              </Box>
+              <Button component="a" href={`mailto:${CONTACT_EMAIL}?subject=${PLANS.partner.name}%20plan`} variant="outlined" sx={{ flexShrink: 0 }}>
+                Talk to us
+              </Button>
+            </Paper>
+          </Grid>
         </Grid>
       </Container>
 

@@ -18,7 +18,7 @@ export const selectFixturesLoaded = createSelector(
 export const selectActiveClubFixtures = createSelector(
   [selectFixturesSlice, selectActiveClubId, selectCurrentYear],
   (fixturesSlice, clubId, year) => {
-    if (!clubId || !year) return [];
+    if (!clubId || !year || !fixturesSlice.complete[`${clubId}_${year}`]) return [];
     return fixturesSlice.byClubId[clubId]?.[year] || [];
   },
 );
@@ -29,13 +29,13 @@ export const selectActiveClubFixtures = createSelector(
  * The global `loading`/`loaded` flags can't answer this: right after a season
  * switch `loaded` is still true from the previous season while the new bucket
  * is absent, so consumers rendered "no data" instead of a skeleton.
- * `selectActiveClubFixtures` collapses both cases to `[]`, so check for the
- * bucket itself.
+ * `selectActiveClubFixtures` collapses both cases to `[]`, so check that the
+ * whole season is in.
  */
 export const selectActiveClubFixturesLoaded = createSelector(
   [selectFixturesSlice, selectActiveClubId, selectCurrentYear],
   (fixturesSlice, clubId, year) =>
-    Boolean(clubId && year && fixturesSlice.byClubId[clubId]?.[year]),
+    Boolean(clubId && year && fixturesSlice.complete[`${clubId}_${year}`]),
 );
 
 // --- Derived Time-based Selectors ---
@@ -70,7 +70,15 @@ export const selectLatestFixture = createSelector(
 );
 
 export const selectFixtureById = createSelector(
-  [selectActiveClubFixtures, (_, fixtureId: string | number) => fixtureId],
-  (fixtures, fixtureId) =>
-    fixtures.find((f) => String(f.id) === String(fixtureId)) || null,
+  [
+    selectFixturesSlice,
+    selectActiveClubId,
+    selectCurrentYear,
+    (_, fixtureId: string | number) => fixtureId,
+  ],
+  // The bucket itself: on a match page it holds just that match.
+  (fixturesSlice, clubId, year, fixtureId) =>
+    (clubId && year && fixturesSlice.byClubId[clubId]?.[year]?.find(
+      (f) => String(f.id) === String(fixtureId),
+    )) || null,
 );

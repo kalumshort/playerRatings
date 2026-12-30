@@ -26,6 +26,7 @@ const {
   applyPredictionDelta,
   SERVER_AGGREGATE_SINCE,
 } = require("../gamification/predictionStore");
+const { publishMatch } = require("../gamification/voteQueue");
 const { XP, PREDICTION } = require("../gamification/xpConfig");
 
 const SEASON = "2026";
@@ -500,9 +501,10 @@ async function row() {
 
     await applyPredictionDelta({ ...args, before: null, after: { result: "home" } });
     await applyPredictionDelta({ ...args, before: { result: "home" }, after: { result: "draw" } });
+    await publishMatch(args);
 
     const r = (await predRef("p1").get()).data().result;
-    assert.deepEqual({ home: r.home, draw: r.draw, totalVotes: r.totalVotes }, { home: 0, draw: 1, totalVotes: 1 });
+    assert.deepEqual(r, { draw: 1, totalVotes: 1 });
     await predRef("p1").delete();
   });
 
